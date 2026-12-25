@@ -2510,75 +2510,144 @@ function scrubEmailsFromText(val) {
 function formatSingleProfileWhatsApp(p, includeContact = false) {
     if (!p) return '';
     const privacyOn = !includeContact;
+    const hasVal = (v) => v !== undefined && v !== null && String(v).trim() !== '';
     const cleanField = (v) => {
-        if (v === undefined || v === null) return '';
+        if (!hasVal(v)) return '';
         const str = String(v).trim();
         return privacyOn ? scrubEmailsFromText(str) : str;
     };
 
-    let msg = `★ *NOOR-E-NIKAH MATRIMONIAL PROFILE* ★\n\n`;
-    msg += `Profile ID: ${p.profileId || '—'}\n`;
-    msg += `Name: ${cleanField(p['Full Name']) || '—'}\n`;
-    msg += `Registering For: ${cleanField(p['Registering For']) || '—'}\n`;
-    msg += `Gender / Age: ${cleanField(p.Gender) || '—'} • ${p.Age ? p.Age + ' yrs' : '—'}\n`;
-    msg += `Marital Status: ${cleanField(p['Marital Status']) || '—'}\n`;
-    msg += `Height: ${cleanField(p.Height) || '—'}\n`;
-    const skinVal = cleanField(p['Skin Colour']);
-    if (skinVal) msg += `Skin Colour: ${skinVal}\n`;
-    msg += `\n`;
+    const sections = [];
 
-    msg += `*EDUCATION & PROFESSION*\n`;
-    msg += `Education: ${cleanField(p.Education) || '—'}\n`;
-    msg += `Occupation: ${cleanField(p.Occupation) || '—'}\n`;
-    if (p['Salary'] || p['Salary (₹)']) {
-        msg += `Salary: ${formatSalary(p['Salary'] || p['Salary (₹)'])} / month\n`;
+    // 1. Basic & Personal Details
+    const basicLines = [];
+    basicLines.push(`Profile ID: ${p.profileId || '—'}`);
+    const nameVal = cleanField(p['Full Name'] || p.full_name);
+    if (nameVal) basicLines.push(`Name: ${nameVal}`);
+    const regForVal = cleanField(p['Registering For'] || p.registering_for);
+    if (regForVal) basicLines.push(`Registering For: ${regForVal}`);
+
+    const genderVal = cleanField(p.Gender || p.gender);
+    const ageRaw = hasVal(p.Age) ? cleanField(p.Age) : cleanField(p.age);
+    if (genderVal && ageRaw) {
+        basicLines.push(`Gender / Age: ${genderVal} • ${ageRaw} yrs`);
+    } else if (genderVal) {
+        basicLines.push(`Gender: ${genderVal}`);
+    } else if (ageRaw) {
+        basicLines.push(`Age: ${ageRaw} yrs`);
     }
-    msg += `City: ${cleanField(p.City) || '—'}\n`;
-    const stateVal = cleanField(p.State);
-    if (stateVal) {
-        msg += `State: ${stateVal}\n`;
+
+    const dobVal = cleanField(p['Date of Birth'] || p.date_of_birth);
+    if (dobVal) basicLines.push(`Date of Birth: ${dobVal}`);
+    const maritalVal = cleanField(p['Marital Status'] || p.marital_status);
+    if (maritalVal) basicLines.push(`Marital Status: ${maritalVal}`);
+    const heightVal = cleanField(p.Height || p.height);
+    if (heightVal) basicLines.push(`Height: ${heightVal}`);
+    const skinVal = cleanField(p['Skin Colour'] || p.skin_colour);
+    if (skinVal) basicLines.push(`Skin Colour: ${skinVal}`);
+    const tongueVal = cleanField(p['Mother Tongue'] || p.mother_tongue);
+    if (tongueVal) basicLines.push(`Mother Tongue: ${tongueVal}`);
+    const langVal = cleanField(p['Languages Known'] || p.languages_known);
+    if (langVal) basicLines.push(`Languages Known: ${langVal}`);
+    sections.push(basicLines.join('\n'));
+
+    // 2. Education, Profession & Location
+    const eduLines = [];
+    const eduVal = cleanField(p.Education || p.education);
+    if (eduVal) eduLines.push(`Education: ${eduVal}`);
+    const occVal = cleanField(p.Occupation || p.occupation);
+    if (occVal) eduLines.push(`Occupation: ${occVal}`);
+    const salaryRaw = hasVal(p['Salary']) ? p['Salary'] : (hasVal(p['Salary (₹)']) ? p['Salary (₹)'] : p.salary);
+    if (hasVal(salaryRaw)) {
+        const formattedSalary = formatSalary(salaryRaw);
+        if (formattedSalary && formattedSalary !== '—') {
+            eduLines.push(`Salary: ${formattedSalary} / month`);
+        }
     }
-    msg += `Mother Tongue: ${cleanField(p['Mother Tongue']) || '—'}\n`;
-    const langVal = cleanField(p['Languages Known']);
-    if (langVal) msg += `Languages: ${langVal}\n`;
-    msg += `\n`;
+    const cityVal = cleanField(p.City || p.city);
+    if (cityVal) eduLines.push(`City: ${cityVal}`);
+    const stateVal = cleanField(p.State || p.state);
+    if (stateVal) eduLines.push(`State: ${stateVal}`);
+    if (eduLines.length > 0) {
+        sections.push(`*EDUCATION & PROFESSION*\n${eduLines.join('\n')}`);
+    }
 
-    msg += `*RELIGIOUS & FAMILY*\n`;
-    msg += `Maslak: ${cleanField(p.Maslak || p['Maslak / Religious Background']) || '—'}\n`;
-    msg += `Surname / Biradari: ${cleanField(p['Surname / Biradari']) || '—'}\n`;
-    msg += `Native Place: ${cleanField(p['Native Place'] || p['Family Location']) || '—'}\n`;
-    msg += `Family Type: ${cleanField(p['Family Type']) || '—'}\n`;
-    msg += `\n`;
+    // 3. Religious & Complete Family Details
+    const familyLines = [];
+    const maslakVal = cleanField(p.Maslak || p['Maslak / Religious Background'] || p.maslak);
+    if (maslakVal) familyLines.push(`Maslak: ${maslakVal}`);
+    const relPrefVal = cleanField(p['Religious Preference'] || p['Maslak Preference'] || p.maslak_preference);
+    if (relPrefVal) familyLines.push(`Religious Preference: ${relPrefVal}`);
+    const surnameVal = cleanField(p['Surname / Biradari'] || p.surname_biradari);
+    if (surnameVal) familyLines.push(`Surname / Biradari: ${surnameVal}`);
+    const fatherOccVal = cleanField(p["Father's Occupation"] || p['Father Occupation'] || p.father_occupation);
+    if (fatherOccVal) familyLines.push(`Father's Occupation: ${fatherOccVal}`);
+    const motherOccVal = cleanField(p["Mother's Occupation"] || p['Mother Occupation'] || p.mother_occupation);
+    if (motherOccVal) familyLines.push(`Mother's Occupation: ${motherOccVal}`);
+    const brothersRaw = hasVal(p.Brothers) ? p.Brothers : p.brothers;
+    const brothersVal = cleanField(brothersRaw);
+    if (brothersVal) familyLines.push(`Brothers: ${brothersVal}`);
+    const sistersRaw = hasVal(p.Sisters) ? p.Sisters : p.sisters;
+    const sistersVal = cleanField(sistersRaw);
+    if (sistersVal) familyLines.push(`Sisters: ${sistersVal}`);
+    const familyTypeVal = cleanField(p['Family Type'] || p.family_type);
+    if (familyTypeVal) familyLines.push(`Family Type: ${familyTypeVal}`);
+    const nativeVal = cleanField(p['Native Place'] || p['Family Location'] || p.native_place || p.family_location);
+    if (nativeVal) familyLines.push(`Native Place: ${nativeVal}`);
+    if (familyLines.length > 0) {
+        sections.push(`*RELIGIOUS & FAMILY*\n${familyLines.join('\n')}`);
+    }
 
-    const aboutVal = cleanField(p['About Candidate']);
+    // 4. About Candidate
+    const aboutVal = cleanField(p['About Candidate'] || p.about_candidate);
     if (aboutVal) {
-        msg += `*ABOUT CANDIDATE*\n`;
-        msg += `${aboutVal}\n\n`;
+        sections.push(`*ABOUT CANDIDATE*\n${aboutVal}`);
     }
 
-    msg += `*MATCH PREFERENCES*\n`;
-    msg += `Preferred Age: ${cleanField(p['Preferred Age Range']) || '—'}\n`;
-    msg += `Preferred Location: ${cleanField(p['Preferred Location']) || '—'}\n`;
-    msg += `Preferred Education: ${cleanField(p['Preferred Education']) || '—'}\n`;
-    msg += `Preferred Profession: ${cleanField(p['Preferred Profession']) || '—'}\n`;
-    const otherPrefVal = cleanField(p['Other Preferences']);
-    if (otherPrefVal) msg += `Other: ${otherPrefVal}\n`;
-    msg += `\n`;
+    // 5. Partner Preferences
+    const prefLines = [];
+    const prefAge = cleanField(p['Preferred Age Range'] || p.preferred_age_range);
+    if (prefAge) prefLines.push(`Preferred Age: ${prefAge}`);
+    const prefLoc = cleanField(p['Preferred Location'] || p.preferred_location);
+    if (prefLoc) prefLines.push(`Preferred Location: ${prefLoc}`);
+    const prefEdu = cleanField(p['Preferred Education'] || p.preferred_education);
+    if (prefEdu) prefLines.push(`Preferred Education: ${prefEdu}`);
+    const prefProf = cleanField(p['Preferred Profession'] || p.preferred_profession);
+    if (prefProf) prefLines.push(`Preferred Profession: ${prefProf}`);
+    const otherPref = cleanField(p['Other Preferences'] || p.other_preferences);
+    if (otherPref) prefLines.push(`Other: ${otherPref}`);
+    if (prefLines.length > 0) {
+        sections.push(`*MATCH PREFERENCES*\n${prefLines.join('\n')}`);
+    }
 
-    msg += `*CONTACT DETAILS*\n`;
-    msg += `Guardian: ${cleanField(p['Guardian Name']) || '—'} (${cleanField(p.Relationship) || '—'})\n`;
+    // 6. Contact Details (Privacy Toggle hides strictly Mobile, WhatsApp & Email)
+    const contactLines = [];
+    const guardVal = cleanField(p['Guardian Name'] || p.guardian_name);
+    const relVal = cleanField(p.Relationship || p.relationship);
+    if (guardVal && relVal) {
+        contactLines.push(`Guardian: ${guardVal} (${relVal})`);
+    } else if (guardVal) {
+        contactLines.push(`Guardian: ${guardVal}`);
+    } else if (relVal) {
+        contactLines.push(`Relationship: ${relVal}`);
+    }
     if (includeContact) {
-        msg += `Mobile: ${p.Mobile || '—'}\n`;
-        msg += `WhatsApp: ${p.WhatsApp || '—'}\n`;
+        const mobVal = hasVal(p.Mobile) ? String(p.Mobile).trim() : (hasVal(p.mobile) ? String(p.mobile).trim() : '');
+        if (mobVal) contactLines.push(`Mobile: ${mobVal}`);
+        const waVal = hasVal(p.WhatsApp) ? String(p.WhatsApp).trim() : (hasVal(p.whatsapp) ? String(p.whatsapp).trim() : '');
+        if (waVal) contactLines.push(`WhatsApp: ${waVal}`);
     }
-    msg += `Preferred Time: ${cleanField(p['Preferred Contact Time']) || '—'}\n`;
-    if (includeContact && p['Email Address']) {
-        msg += `Email: ${p['Email Address']}\n`;
+    const prefTimeVal = cleanField(p['Preferred Contact Time'] || p.preferred_contact_time);
+    if (prefTimeVal) contactLines.push(`Preferred Time: ${prefTimeVal}`);
+    if (includeContact) {
+        const emailVal = hasVal(p['Email Address']) ? String(p['Email Address']).trim() : (hasVal(p.email) ? String(p.email).trim() : '');
+        if (emailVal) contactLines.push(`Email: ${emailVal}`);
     }
-    msg += `\n`;
+    if (contactLines.length > 0) {
+        sections.push(`*CONTACT DETAILS*\n${contactLines.join('\n')}`);
+    }
 
-    msg += `Shared via Noor-E-Nikah Matrimonial Services`;
-    return msg;
+    return `★ *NOOR-E-NIKAH MATRIMONIAL PROFILE* ★\n\n${sections.join('\n\n')}\n\nShared via Noor-E-Nikah Matrimonial Services`;
 }
 
 function formatMultiProfileWhatsApp(profileList, includeContact = false) {

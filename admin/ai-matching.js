@@ -30,6 +30,19 @@ const AIMatchingEngine = {
         }
     },
 
+    isClosedStatus(status) {
+        return String(status || '').trim().toLowerCase() === 'closed';
+    },
+
+    isNikahDoneStatus(status) {
+        return String(status || '').trim().toLowerCase() === 'nikah done';
+    },
+
+    isExcludedStatus(status) {
+        const norm = String(status || '').trim().toLowerCase();
+        return norm === 'closed' || norm === 'nikah done';
+    },
+
     isProfileActivelyPaired(profileId) {
         if (!profileId) return false;
         return this.activePairProfiles.has(String(profileId).trim());
@@ -275,8 +288,8 @@ const AIMatchingEngine = {
         return { eligible: false, reason: 'Invalid search direction' };
     },
 
-    // Evaluate single age preference with 2-year boundary flexibility
-    evaluateSinglePreference(personAge, preferenceStr) {
+    // Evaluate single age preference with dynamic boundary flexibility (±2 or ±4 years)
+    evaluateSinglePreference(personAge, preferenceStr, ageFlexibility = 2) {
         if (!personAge || isNaN(personAge)) {
             return { status: 'MISSING', label: 'Age unknown', code: 5 };
         }
@@ -286,6 +299,7 @@ const AIMatchingEngine = {
         }
 
         const age = Math.floor(personAge);
+        const flex = Number(ageFlexibility) === 4 ? 4 : 2;
 
         // Exact match within [min, max]
         if (age >= range.min && age <= range.max) {
@@ -296,21 +310,22 @@ const AIMatchingEngine = {
             else if (range.type === 'MAXIMUM_INCLUSIVE') label = `Exact Preference Match (Max ${range.max})`;
             else if (range.type === 'EXACT_AGE_ONLY') label = `Exact Preference Match (Age ${range.min})`;
 
-            return { status: 'EXACT', label, code: 1, range };
+            return { status: 'EXACT', label, code: 1, range, flexibility: flex };
         }
 
-        // Two-year flexibility:
-        // Lower extension: [min - 2, min - 1] (if min > 18)
-        // Upper extension: [max + 1, max + 2] (if max < 99)
-        const isFlexibleLower = (range.min > 18 && age >= range.min - 2 && age < range.min);
-        const isFlexibleUpper = (range.max < 99 && age > range.max && age <= range.max + 2);
+        // Dynamic N-year flexibility:
+        // Lower extension: [max(18, min - flex), min - 1] (if min > 18)
+        // Upper extension: [max + 1, max + flex] (if max < 99)
+        const isFlexibleLower = (range.min > 18 && age >= Math.max(18, range.min - flex) && age < range.min);
+        const isFlexibleUpper = (range.max < 99 && age > range.max && age <= range.max + flex);
 
         if (isFlexibleLower || isFlexibleUpper) {
             return {
                 status: 'FLEXIBLE',
-                label: `Flexible — Within 2 Years (${range.min}-${range.max})`,
+                label: `Flexible — Within ${flex} Years (${range.min}-${range.max})`,
                 code: 2,
-                range
+                range,
+                flexibility: flex
             };
         }
 
@@ -319,12 +334,13 @@ const AIMatchingEngine = {
             status: 'OUTSIDE',
             label: `Outside Age Preference (${range.min}-${range.max})`,
             code: 4,
-            range
+            range,
+            flexibility: flex
         };
     },
 
     // Evaluate mutual age preference for both Selected and Candidate
-    evaluateMutualPreference(selectedProfile, candidateProfile, refDateStr) {
+    evaluateMutualPreference(selectedProfile, candidateProfile, refDateStr, ageFlexibility = 2) {
         const sDob = selectedProfile['Date of Birth'] || selectedProfile.date_of_birth;
         const cDob = candidateProfile['Date of Birth'] || candidateProfile.date_of_birth;
 
@@ -336,12 +352,13 @@ const AIMatchingEngine = {
 
         const sPrefStr = selectedProfile['Preferred Age Range'] || selectedProfile.preferred_age_range;
         const cPrefStr = candidateProfile['Preferred Age Range'] || candidateProfile.preferred_age_range;
+        const flex = Number(ageFlexibility) === 4 ? 4 : 2;
 
         // Direction 1: Candidate's age against Selected's preference
-        const sPrefOnC = this.evaluateSinglePreference(cAge, sPrefStr);
+        const sPrefOnC = this.evaluateSinglePreference(cAge, sPrefStr, flex);
 
         // Direction 2: Selected's age against Candidate's preference
-        const cPrefOnS = this.evaluateSinglePreference(sAge, cPrefStr);
+        const cPrefOnS = this.evaluateSinglePreference(sAge, cPrefStr, flex);
 
         let combinedStatus = 'MISSING';
         let combinedLabel = 'Preference Missing / Review';
@@ -356,11 +373,11 @@ const AIMatchingEngine = {
             (sPrefOnC.status === 'FLEXIBLE' && cPrefOnS.status === 'EXACT')
         ) {
             combinedStatus = 'ONE_EXACT_ONE_FLEXIBLE';
-            combinedLabel = 'Flexible (1 Exact, 1 Flexible)';
+            combinedLabel = `Flexible (1 Exact, 1 Flexible ±${flex} Yrs)`;
             combinedRank = 2;
         } else if (sPrefOnC.status === 'FLEXIBLE' && cPrefOnS.status === 'FLEXIBLE') {
             combinedStatus = 'BOTH_FLEXIBLE';
-            combinedLabel = 'Both Flexible (Within 2 Years)';
+            combinedLabel = `Both Flexible (Within ${flex} Years)`;
             combinedRank = 3;
         } else if (sPrefOnC.status === 'OUTSIDE' || cPrefOnS.status === 'OUTSIDE') {
             combinedStatus = 'OUTSIDE';
@@ -376,9 +393,164 @@ const AIMatchingEngine = {
             combinedStatus,
             combinedLabel,
             combinedRank,
+            flexibility: flex,
             selectedPrefOnCandidate: sPrefOnC,
             candidatePrefOnSelected: cPrefOnS
         };
+    },
+
+    // Normalize Marital Status: trim and lowercase
+    normalizeMaritalStatus(ms) {
+        if (!ms || typeof ms !== 'string') return '';
+        return ms.trim().toLowerCase().replace(/\s+/g, ' ');
+    },
+
+    // Parse messy manual height strings into total inches (Number, 2 decimals).
+    // Mirrors PostgreSQL public.parse_height_to_inches(text) identically.
+    // Returns null cleanly when missing or unparseable (never throws).
+    parseHeightToInches(rawHeight) {
+        if (rawHeight === null || rawHeight === undefined) return null;
+        let raw = String(rawHeight).trim().toLowerCase();
+        if (!raw) return null;
+
+        // Normalize curly quotes, prime symbols, and repeated spaces
+        raw = raw
+            .replace(/[’‘′`]/g, "'")
+            .replace(/[”“″]/g, '"')
+            .replace(/\s+/g, ' ');
+
+        // Ignore explicit non-values
+        if (/^(n\/?a|none|null|nil|na|unknown|prefer not to say|not specified|-+|_+)$/.test(raw)) {
+            return null;
+        }
+
+        // Strip parenthetical notes first (e.g., "5'5\" (165 cm)" -> "5'5\"")
+        let clean = raw.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!clean) clean = raw;
+
+        const round2 = (n) => Math.round(n * 100) / 100;
+        const validRange = (n) => (n >= 36 && n <= 96 ? round2(n) : null);
+
+        // 1. Centimeters: "165 cm", "168cm", "165.5 cms", "170 centimeters"
+        let m = clean.match(/^([0-9]+(?:\.[0-9]+)?)\s*(?:cm|cms|centimet(?:er|re)s?)\.?$/);
+        if (m) {
+            return validRange(parseFloat(m[1]) / 2.54);
+        }
+
+        // 2. Meters: "1.65 m", "1.72m", "1.68 meters"
+        m = clean.match(/^([0-9]+(?:\.[0-9]+)?)\s*(?:m|meter|meters|metre|metres)\.?$/);
+        if (m) {
+            return validRange((parseFloat(m[1]) * 100.0) / 2.54);
+        }
+
+        // 3. Explicit inches: "65 in", "65 inches", "65\""
+        m = clean.match(/^([0-9]{2}(?:\.[0-9]+)?)\s*(?:in\.?|inch|inches|")\.?$/);
+        if (m) {
+            return validRange(parseFloat(m[1]));
+        }
+
+        // 4. Feet + Inches with explicit foot marker (', ft, foot, feet)
+        m = clean.match(/^([3-8])\s*(?:'|ft\.?|foot|feet)\s*(?:[-,\s]*([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:"|''|'|in\.?|inch|inches)?)?\.?$/);
+        if (m) {
+            const feet = parseFloat(m[1]);
+            const inches = m[2] !== undefined && m[2] !== '' ? parseFloat(m[2]) : 0;
+            if (inches >= 0 && inches < 12) {
+                return validRange(feet * 12 + inches);
+            }
+            return null;
+        }
+
+        // 5. Dash or space separated feet & inches: "5-6", "5 - 10", "5 6", "5 10"
+        m = clean.match(/^([3-8])\s*[-\s]\s*([0-9]{1,2})\.?$/);
+        if (m) {
+            const feet = parseFloat(m[1]);
+            const inches = parseFloat(m[2]);
+            if (inches >= 0 && inches < 12) {
+                return validRange(feet * 12 + inches);
+            }
+            return null;
+        }
+
+        // 6. Indian matrimonial decimal notation: "5.5" -> 65, "4.9" -> 57, "5.10" -> 70, "5.11" -> 71
+        m = clean.match(/^([3-8])\.([0-9]{1,2})\s*(?:ft\.?|foot|feet|")?$/);
+        if (m) {
+            const feet = parseFloat(m[1]);
+            const inches = parseFloat(m[2]);
+            if (inches >= 0 && inches < 12) {
+                return validRange(feet * 12 + inches);
+            }
+            return null;
+        }
+
+        // 7. Bare integer feet: "5" -> 60 in, "6" -> 72 in
+        m = clean.match(/^([3-8])$/);
+        if (m) {
+            return validRange(parseFloat(m[1]) * 12);
+        }
+
+        // 8. Bare numeric centimeters without unit: e.g. "165", "170.5" (between 100 and 240 cm)
+        m = clean.match(/^([0-9]{3}(?:\.[0-9]+)?)$/);
+        if (m) {
+            const cm = parseFloat(m[1]);
+            if (cm >= 100 && cm <= 240) {
+                return validRange(cm / 2.54);
+            }
+            return null;
+        }
+
+        // 9. Fallback for embedded cm value (e.g., "(165 cm)")
+        m = raw.match(/([0-9]+(?:\.[0-9]+)?)\s*(?:cm|cms|centimet(?:er|re)s?)/);
+        if (m) {
+            return validRange(parseFloat(m[1]) / 2.54);
+        }
+
+        return null;
+    },
+
+    // Height Compatibility Rule: Groom Height >= Bride Height.
+    // Fallback on missing or unparseable height: allow candidate cleanly so records aren't dropped;
+    // when both heights parse, strictly exclude if Girl is taller than Boy.
+    checkHeightCompatibility(direction, selectedHeightRaw, candidateHeightRaw) {
+        const selectedInches = this.parseHeightToInches(selectedHeightRaw);
+        const candidateInches = this.parseHeightToInches(candidateHeightRaw);
+
+        if (selectedInches === null || candidateInches === null) {
+            return {
+                eligible: true,
+                comparisonSkipped: true,
+                selectedInches,
+                candidateInches,
+                reason: 'Height comparison bypassed (missing or unparseable height)'
+            };
+        }
+
+        if (direction === 'bride') {
+            if (candidateInches >= selectedInches) {
+                return { eligible: true, comparisonSkipped: false, selectedInches, candidateInches };
+            }
+            return {
+                eligible: false,
+                comparisonSkipped: false,
+                selectedInches,
+                candidateInches,
+                reason: `Groom height (${candidateInches} in) is shorter than Bride height (${selectedInches} in)`
+            };
+        }
+
+        if (direction === 'groom') {
+            if (candidateInches <= selectedInches) {
+                return { eligible: true, comparisonSkipped: false, selectedInches, candidateInches };
+            }
+            return {
+                eligible: false,
+                comparisonSkipped: false,
+                selectedInches,
+                candidateInches,
+                reason: `Bride height (${candidateInches} in) is taller than Groom height (${selectedInches} in)`
+            };
+        }
+
+        return { eligible: false, comparisonSkipped: false, selectedInches, candidateInches, reason: 'Invalid search direction' };
     },
 
     // Normalize Maslak for matching: trim and case-insensitive
@@ -406,9 +578,18 @@ const AIMatchingEngine = {
     },
 
     // Evaluate a single pair
-    evaluatePair(selectedProfile, candidateProfile, adminSelectedMaslaks, direction, refDateStr) {
+    evaluatePair(
+        selectedProfile,
+        candidateProfile,
+        adminSelectedMaslaks,
+        direction,
+        refDateStr,
+        adminSelectedMaritalStatuses = null,
+        ageFlexibility = 2
+    ) {
         const targetGender = direction === 'bride' ? 'Male' : 'Female';
         const expectedSelectedGender = direction === 'bride' ? 'Female' : 'Male';
+        const flex = Number(ageFlexibility) === 4 ? 4 : 2;
 
         const sGender = (selectedProfile.Gender || selectedProfile.gender || '').trim();
         const cGender = (candidateProfile.Gender || candidateProfile.gender || '').trim();
@@ -421,16 +602,17 @@ const AIMatchingEngine = {
             return { eligible: false, reason: `Candidate gender is ${cGender}, expected ${targetGender}` };
         }
 
-        // 1. Status Eligibility: ONLY exact 'New' and 'Reviewed' profiles can enter AI matching
-        const ELIGIBLE_STATUSES = ['New', 'Reviewed'];
+        // 1. Status Eligibility: Strictly exclude 'Closed' and 'Nikah Done' profiles (case-insensitive, trimmed)
         const sStatus = selectedProfile.status;
         const cStatus = candidateProfile.status;
 
-        if (!sStatus || !ELIGIBLE_STATUSES.includes(sStatus)) {
-            return { eligible: false, reason: `Selected profile status "${sStatus}" is not eligible for matching (must be New or Reviewed)` };
+        if (this.isExcludedStatus(sStatus)) {
+            const label = this.isNikahDoneStatus(sStatus) ? 'Nikah Done' : 'closed';
+            return { eligible: false, reason: `Selected profile status "${sStatus}" is ${label} and ineligible for matching` };
         }
-        if (!cStatus || !ELIGIBLE_STATUSES.includes(cStatus)) {
-            return { eligible: false, reason: `Candidate profile status "${cStatus}" is not eligible for matching (must be New or Reviewed)` };
+        if (this.isExcludedStatus(cStatus)) {
+            const label = this.isNikahDoneStatus(cStatus) ? 'Nikah Done' : 'closed';
+            return { eligible: false, reason: `Candidate profile status "${cStatus}" is ${label} and ineligible for matching` };
         }
 
         // 2. Active Confirmed Pair Exclusion (1:1 Active Bond)
@@ -464,6 +646,40 @@ const AIMatchingEngine = {
             return { eligible: false, reason: `Candidate Maslak "${cMaslak}" is not in Admin selection` };
         }
 
+        // Marital Status Filtering & Same-Marital-Status Priority
+        const sMaritalRaw = selectedProfile['Marital Status'] !== undefined
+            ? selectedProfile['Marital Status']
+            : (selectedProfile.marital_status !== undefined ? selectedProfile.marital_status : '');
+        const cMaritalRaw = candidateProfile['Marital Status'] !== undefined
+            ? candidateProfile['Marital Status']
+            : (candidateProfile.marital_status !== undefined ? candidateProfile.marital_status : '');
+        const sMaritalNorm = this.normalizeMaritalStatus(sMaritalRaw);
+        const cMaritalNorm = this.normalizeMaritalStatus(cMaritalRaw);
+
+        let matchedMaritalIdx = -1;
+        if (Array.isArray(adminSelectedMaritalStatuses)) {
+            if (adminSelectedMaritalStatuses.length === 0) {
+                return { eligible: false, reason: 'No marital status selected by Admin' };
+            }
+            matchedMaritalIdx = adminSelectedMaritalStatuses.findIndex(
+                (m) => this.normalizeMaritalStatus(m) === cMaritalNorm
+            );
+            if (matchedMaritalIdx === -1) {
+                return { eligible: false, reason: `Candidate marital status "${cMaritalRaw}" is not in Admin selection` };
+            }
+        }
+
+        const isSameMaritalStatus = !!(sMaritalNorm && cMaritalNorm && sMaritalNorm === cMaritalNorm);
+        const maritalPriority = isSameMaritalStatus ? 0 : (matchedMaritalIdx >= 0 ? 1 + matchedMaritalIdx : 1);
+
+        // Height Compatibility Rule: Groom Height >= Bride Height (safe bypass on missing/unparseable height)
+        const sHeightRaw = selectedProfile.Height !== undefined ? selectedProfile.Height : (selectedProfile.height || '');
+        const cHeightRaw = candidateProfile.Height !== undefined ? candidateProfile.Height : (candidateProfile.height || '');
+        const heightCheck = this.checkHeightCompatibility(direction, sHeightRaw, cHeightRaw);
+        if (!heightCheck.eligible) {
+            return { eligible: false, reason: heightCheck.reason };
+        }
+
         // 3. Maslak Standard Check (Manual Review Flag)
         const STANDARD_MASLAKS = ['deobandi', 'barelvi', 'ahle hadees', 'salafi', 'tableeghi jamaat', 'sunni', 'shia', 'ahle sunnat', 'wahabi'];
         const manualReviewRequired = !cMaslakNorm || !STANDARD_MASLAKS.includes(cMaslakNorm);
@@ -487,32 +703,38 @@ const AIMatchingEngine = {
         const cAgeObj = this.calculateExactAge(cDob, refDateStr);
         const ageDiff = this.calculateAgeDifference(ageDir.olderDob, ageDir.youngerDob);
 
-        // Mutual preference
-        const mutualPref = this.evaluateMutualPreference(selectedProfile, candidateProfile, refDateStr);
+        // Mutual preference with dynamic Age Flexibility (±2 or ±4 years)
+        const mutualPref = this.evaluateMutualPreference(selectedProfile, candidateProfile, refDateStr, flex);
 
         // Transparent explanation generator
         const gapText = ageDir.isSameDob ? 'Same exact DOB' : `${ageDiff.display} older`;
+        const maritalText = isSameMaritalStatus
+            ? 'Same Marital Status. '
+            : (cMaritalRaw ? `Marital Status: ${String(cMaritalRaw).trim()}. ` : '');
+        const heightText = heightCheck.comparisonSkipped
+            ? 'Height check bypassed (missing height). '
+            : 'Height compatible. ';
         let explanation = '';
 
         if (isSameMaslak) {
             if (mutualPref.combinedStatus === 'BOTH_EXACT') {
-                explanation = `Same Maslak (${matchedMaslakOriginal}). Gender compatible. Groom is ${gapText}. Both age preferences are satisfied.`;
+                explanation = `Same Maslak (${matchedMaslakOriginal}). ${maritalText}${heightText}Groom is ${gapText}. Both age preferences are satisfied.`;
             } else if (mutualPref.combinedStatus === 'ONE_EXACT_ONE_FLEXIBLE' || mutualPref.combinedStatus === 'BOTH_FLEXIBLE') {
-                explanation = `Same Maslak (${matchedMaslakOriginal}). Gender compatible. Groom is ${gapText}. Flexible age preference match within 2 years.`;
+                explanation = `Same Maslak (${matchedMaslakOriginal}). ${maritalText}${heightText}Groom is ${gapText}. Flexible age preference match within ${flex} years.`;
             } else if (mutualPref.combinedStatus === 'OUTSIDE') {
-                explanation = `Same Maslak (${matchedMaslakOriginal}). Gender compatible. Groom is ${gapText}. Outside stated age preference. Shown for Admin review.`;
+                explanation = `Same Maslak (${matchedMaslakOriginal}). ${maritalText}${heightText}Groom is ${gapText}. Outside stated age preference (Flex ±${flex} yrs). Shown for Admin review.`;
             } else {
-                explanation = `Same Maslak (${matchedMaslakOriginal}). Gender compatible. Groom is ${gapText}. One or both age preferences are missing. Please review.`;
+                explanation = `Same Maslak (${matchedMaslakOriginal}). ${maritalText}${heightText}Groom is ${gapText}. One or both age preferences are missing. Please review.`;
             }
         } else {
             if (mutualPref.combinedStatus === 'BOTH_EXACT') {
-                explanation = `Admin selected ${matchedMaslakOriginal} as an additional Maslak. Gender compatible. Groom is ${gapText}. Both age preferences are satisfied.`;
+                explanation = `Admin selected ${matchedMaslakOriginal} as an additional Maslak. ${maritalText}${heightText}Groom is ${gapText}. Both age preferences are satisfied.`;
             } else if (mutualPref.combinedStatus === 'ONE_EXACT_ONE_FLEXIBLE' || mutualPref.combinedStatus === 'BOTH_FLEXIBLE') {
-                explanation = `Admin selected ${matchedMaslakOriginal} as an additional Maslak. Gender compatible. Groom is ${gapText}. Flexible preference match within 2 years.`;
+                explanation = `Admin selected ${matchedMaslakOriginal} as an additional Maslak. ${maritalText}${heightText}Groom is ${gapText}. Flexible preference match within ${flex} years.`;
             } else if (mutualPref.combinedStatus === 'OUTSIDE') {
-                explanation = `Admin selected ${matchedMaslakOriginal} as an additional Maslak. Gender compatible. Groom is ${gapText}. Candidate is outside stated age preference. Shown for Admin review.`;
+                explanation = `Admin selected ${matchedMaslakOriginal} as an additional Maslak. ${maritalText}${heightText}Groom is ${gapText}. Candidate is outside stated age preference (Flex ±${flex} yrs). Shown for Admin review.`;
             } else {
-                explanation = `Admin selected ${matchedMaslakOriginal} as an additional Maslak. Gender compatible. Groom is ${gapText}. Age preference missing. Please review.`;
+                explanation = `Admin selected ${matchedMaslakOriginal} as an additional Maslak. ${maritalText}${heightText}Groom is ${gapText}. Age preference missing. Please review.`;
             }
         }
 
@@ -530,6 +752,13 @@ const AIMatchingEngine = {
             age: cAgeObj ? cAgeObj.years : parseInt(candidateProfile.Age || candidateProfile.age, 10),
             maslak: cMaslak,
             matchedMaslak: matchedMaslakOriginal,
+            maritalStatus: cMaritalRaw ? String(cMaritalRaw).trim() : '',
+            isSameMaritalStatus,
+            maritalPriority,
+            height: cHeightRaw ? String(cHeightRaw).trim() : '',
+            heightInches: heightCheck.candidateInches,
+            selectedHeightInches: heightCheck.selectedInches,
+            ageFlexibility: flex,
             groupType,
             groupPriority,
             isSameMaslak,
@@ -542,18 +771,29 @@ const AIMatchingEngine = {
             city: candidateProfile.City || candidateProfile.city || '',
             state: candidateProfile.State || candidateProfile.state || '',
             photoUrl: candidateProfile.photoUrl || candidateProfile.photo_url || '',
-            status: candidateProfile.status || 'New'
+            status: candidateProfile.status !== undefined && candidateProfile.status !== null ? String(candidateProfile.status).trim() : ''
         };
     },
 
     // Deterministic ranking and grouping across entire pool
-    rankAndGroup(selectedProfile, allProfiles, adminSelectedMaslaks, direction, refDateStr, statusFilter = 'All') {
+    rankAndGroup(
+        selectedProfile,
+        allProfiles,
+        adminSelectedMaslaks,
+        direction,
+        refDateStr,
+        statusFilter = 'All',
+        adminSelectedMaritalStatuses = null,
+        ageFlexibility = 2
+    ) {
         if (statusFilter === null || statusFilter === undefined) {
             statusFilter = 'All';
         }
+        const flex = Number(ageFlexibility) === 4 ? 4 : 2;
         const normStatusFilter = String(statusFilter).trim().toLowerCase();
-        if (!['all', 'new', 'reviewed'].includes(normStatusFilter)) {
-            throw new Error(`Invalid status filter: "${statusFilter}". Supported values are: All, New, Reviewed.`);
+        const supportedStatusFilters = ['all', 'new', 'reviewed', 'shortlisted', 'contacted', 'follow up'];
+        if (!supportedStatusFilters.includes(normStatusFilter)) {
+            throw new Error(`Invalid status filter: "${statusFilter}". Supported values are: All, New, Reviewed, Shortlisted, Contacted, Follow Up.`);
         }
 
         const evaluated = [];
@@ -582,14 +822,11 @@ const AIMatchingEngine = {
                 continue;
             }
 
-            // Filter by candidate status according to statusFilter
-            const cStatus = candidate.status;
-            if (normStatusFilter === 'all') {
-                if (!['New', 'Reviewed'].includes(cStatus)) continue;
-            } else if (normStatusFilter === 'new') {
-                if (cStatus !== 'New') continue;
-            } else if (normStatusFilter === 'reviewed') {
-                if (cStatus !== 'Reviewed') continue;
+            // Filter by candidate status: strictly exclude Closed & Nikah Done, then apply specific statusFilter
+            const cStatusNorm = String(candidate.status || '').trim().toLowerCase();
+            if (cStatusNorm === 'closed' || cStatusNorm === 'nikah done') continue;
+            if (normStatusFilter !== 'all' && cStatusNorm !== normStatusFilter) {
+                continue;
             }
 
             const cGender = (candidate.Gender || candidate.gender || '').trim();
@@ -597,7 +834,15 @@ const AIMatchingEngine = {
                 oppositeGenderCount++;
             }
 
-            const res = this.evaluatePair(selectedProfile, candidate, adminSelectedMaslaks, direction, refDateStr);
+            const res = this.evaluatePair(
+                selectedProfile,
+                candidate,
+                adminSelectedMaslaks,
+                direction,
+                refDateStr,
+                adminSelectedMaritalStatuses,
+                flex
+            );
             if (res.eligible) {
                 evaluated.push(res);
                 ageDirectionEligibleCount++;
@@ -614,12 +859,18 @@ const AIMatchingEngine = {
 
         // Deterministic multi-tier sort:
         // Tier 1: groupPriority (Same Maslak first = 0, then additional Maslaks in Admin selection order = 1, 2, ...)
-        // Tier 2: ageDiff.diffDays ascending (closest age gap first)
-        // Tier 3: mutualPref.combinedRank ascending (BOTH_EXACT(1) > ONE_EXACT_ONE_FLEXIBLE(2) > BOTH_FLEXIBLE(3) > OUTSIDE(4) > MISSING(5))
-        // Tier 4: profileId ascending (stable tie-breaker)
+        // Tier 2: maritalPriority (Same Marital Status first = 0, then additional selected Marital Statuses = 1, 2, ...)
+        // Tier 3: ageDiff.diffDays ascending (closest age gap first)
+        // Tier 4: mutualPref.combinedRank ascending (BOTH_EXACT(1) > ONE_EXACT_ONE_FLEXIBLE(2) > BOTH_FLEXIBLE(3) > OUTSIDE(4) > MISSING(5))
+        // Tier 5: profileId ascending (stable tie-breaker)
         evaluated.sort((a, b) => {
             if (a.groupPriority !== b.groupPriority) {
                 return a.groupPriority - b.groupPriority;
+            }
+            const aMaritalPri = a.maritalPriority ?? 1;
+            const bMaritalPri = b.maritalPriority ?? 1;
+            if (aMaritalPri !== bMaritalPri) {
+                return aMaritalPri - bMaritalPri;
             }
             if (a.ageDiff.diffDays !== b.ageDiff.diffDays) {
                 return a.ageDiff.diffDays - b.ageDiff.diffDays;
@@ -630,13 +881,17 @@ const AIMatchingEngine = {
             return String(a.profileId || '').localeCompare(String(b.profileId || ''));
         });
 
-        // Top 5 Recommended: First 5 entries of the overall ordered list
-        const top5 = evaluated.slice(0, 5);
+        // Strict Top 5 Rule: ONLY Exact Age Preference matches (BOTH_EXACT) can enter Top 5.
+        // Flexible matches MUST NEVER appear in Top 5, even when Top 5 has fewer than 5 results.
+        const top5 = evaluated
+            .filter(m => m.mutualPref && m.mutualPref.combinedStatus === 'BOTH_EXACT')
+            .slice(0, 5);
         const top5Ids = new Set(top5.map(m => String(m.profileId || m.profile_id || (m.candidate && (m.candidate.profileId || m.candidate.profile_id)))));
 
         // Result Groups (complete group matches preserving algorithm contract)
         const groups = [];
         // Remaining Groups strictly partitioned: Top5ProfileIDs ∩ RemainingGroupProfileIDs = ∅
+        // Includes 6th+ BOTH_EXACT matches as well as ALL Flexible, Outside, and Missing matches.
         const remainingGroups = [];
         const remainingMatches = evaluated.filter(item => {
             const pid = String(item.profileId || item.profile_id || (item.candidate && (item.candidate.profileId || item.candidate.profile_id)));
@@ -697,7 +952,8 @@ const AIMatchingEngine = {
                 flexibleCount,
                 outsideCount,
                 missingCount,
-                totalEligibleMatches: evaluated.length
+                totalEligibleMatches: evaluated.length,
+                ageFlexibility: flex
             },
             allOrderedMatches: evaluated,
             top5,
@@ -712,16 +968,20 @@ window.AIMatchingEngine = AIMatchingEngine;
 // ============================================================================
 // 2. ADMIN UI CONTROLLER & WORKFLOW
 // ============================================================================
+const CANONICAL_MARITAL_STATUSES = ['Never Married', 'Divorced', 'Widowed'];
+
 let matchingState = {
     direction: 'bride', // 'bride' or 'groom'
     selectedProfileId: null,
     selectedProfile: null,
     selectedMaslaks: [], // Array of maslak strings in Admin selection order
-    statusFilter: 'All', // 'All', 'New', or 'Reviewed'
+    selectedMaritalStatuses: [], // Default to selected profile's own marital status; admin can tick additional
+    ageFlexibility: 2, // 2 or 4 years
+    statusFilter: 'All', // 'All', 'New', 'Reviewed', 'Shortlisted', 'Contacted', or 'Follow Up'
     rawResult: null, // Output from RPC or mock fixture
     filteredMatches: [], // Filtered array of allOrderedMatches
     currentPage: 1,
-    pageSize: 10,
+    pageSize: 'all', // Show all remaining/flexible matches cleanly without truncating at 12
     activeFilters: {
         status: 'All',
         maslak: 'All',
@@ -739,7 +999,9 @@ function saveMatchingStateToSession() {
         const stateToSave = {
             direction: matchingState.direction,
             selectedProfileId: matchingState.selectedProfileId,
-            selectedMaslaks: matchingState.selectedMaslaks
+            selectedMaslaks: matchingState.selectedMaslaks,
+            selectedMaritalStatuses: matchingState.selectedMaritalStatuses,
+            ageFlexibility: matchingState.ageFlexibility
         };
         sessionStorage.setItem('noor_ai_matching_state', JSON.stringify(stateToSave));
     } catch (e) {
@@ -763,6 +1025,20 @@ function restoreMatchingStateFromSession() {
             setMatchingDirection(parsed.direction, false);
         }
 
+        if (parsed.ageFlexibility === 4 || parsed.ageFlexibility === '4') {
+            matchingState.ageFlexibility = 4;
+            const flexEl = document.getElementById('fltMatchAgeFlexibility');
+            if (flexEl) flexEl.value = '4';
+            const optFlex = document.getElementById('optMatchPrefFlexible');
+            if (optFlex) optFlex.textContent = 'Flexible (±4 Yrs)';
+        } else {
+            matchingState.ageFlexibility = 2;
+            const flexEl = document.getElementById('fltMatchAgeFlexibility');
+            if (flexEl) flexEl.value = '2';
+            const optFlex = document.getElementById('optMatchPrefFlexible');
+            if (optFlex) optFlex.textContent = 'Flexible (±2 Yrs)';
+        }
+
         selectMatchingProfile(p.profileId || p.profile_id, false);
 
         if (Array.isArray(parsed.selectedMaslaks) && parsed.selectedMaslaks.length > 0) {
@@ -775,6 +1051,22 @@ function restoreMatchingStateFromSession() {
                 chk.checked = parsed.selectedMaslaks.some(m => AIMatchingEngine.normalizeMaslak(m) === AIMatchingEngine.normalizeMaslak(chk.value));
             });
             handleMaslakSelectionChange();
+        }
+
+        if (Array.isArray(parsed.selectedMaritalStatuses) && parsed.selectedMaritalStatuses.length > 0) {
+            const sMarital = p['Marital Status'] || p.marital_status || '';
+            const chkPrimaryMarital = document.getElementById('chkPrimaryMarital');
+            if (chkPrimaryMarital) {
+                chkPrimaryMarital.checked = parsed.selectedMaritalStatuses.some(
+                    m => AIMatchingEngine.normalizeMaritalStatus(m) === AIMatchingEngine.normalizeMaritalStatus(sMarital)
+                );
+            }
+            document.querySelectorAll('.additional-marital-chk').forEach(chk => {
+                chk.checked = parsed.selectedMaritalStatuses.some(
+                    m => AIMatchingEngine.normalizeMaritalStatus(m) === AIMatchingEngine.normalizeMaritalStatus(chk.value)
+                );
+            });
+            handleMaritalStatusChange();
         }
         return true;
     } catch (e) {
@@ -882,9 +1174,8 @@ function handleMatchProfileSearch(query) {
     const expectedGender = matchingState.direction === 'bride' ? 'Female' : 'Male';
 
     const filtered = allProfiles.filter(p => {
-        // Enforce strict target profile eligibility: ONLY 'New' (Pending Review) and 'Reviewed' profiles
-        const status = (p.status || '').trim();
-        if (status !== 'New' && status !== 'Reviewed') return false;
+        // Strictly exclude 'Closed' and 'Nikah Done' profiles (case-insensitive, trimmed)
+        if (AIMatchingEngine.isExcludedStatus(p.status)) return false;
 
         const g = (p.Gender || p.gender || '').trim();
         if (g.toLowerCase() !== expectedGender.toLowerCase()) return false;
@@ -968,13 +1259,22 @@ function selectMatchingProfile(profileId) {
         return;
     }
 
-    // Strict client-side status eligibility validation: ONLY 'New' and 'Reviewed'
-    const profileStatus = (p.status || '').trim();
-    if (profileStatus !== 'New' && profileStatus !== 'Reviewed') {
-        const errorMsg = `Selected profile (${profileId} - ${p['Full Name'] || p.full_name}) has status "${profileStatus || 'unspecified'}", but AI Matching only accepts profiles with status "New" (Pending Review) or "Reviewed".`;
+    // Strict client-side status eligibility validation: Exclude 'Closed' and 'Nikah Done' (case-insensitive, trimmed)
+    if (AIMatchingEngine.isClosedStatus(p.status)) {
+        const errorMsg = `Selected profile (${profileId} - ${p['Full Name'] || p.full_name}) has status "${(p.status || '').trim()}", which is closed. Closed and Nikah Done profiles are excluded from AI Matching.`;
         console.warn('[AI Matching] Status eligibility rejection in selectMatchingProfile:', errorMsg);
         if (typeof showDialog === 'function') {
-            showDialog('warning', 'Ineligible Status', errorMsg);
+            showDialog('warning', 'Profile Closed', errorMsg);
+        } else {
+            alert(errorMsg);
+        }
+        return;
+    }
+    if (AIMatchingEngine.isNikahDoneStatus(p.status)) {
+        const errorMsg = `Selected profile (${profileId} - ${p['Full Name'] || p.full_name}) has status "Nikah Done" 💍. Married profiles are excluded from AI Matching.`;
+        console.warn('[AI Matching] Nikah Done status rejection in selectMatchingProfile:', errorMsg);
+        if (typeof showDialog === 'function') {
+            showDialog('warning', 'Nikah Done', errorMsg);
         } else {
             alert(errorMsg);
         }
@@ -997,8 +1297,9 @@ function selectMatchingProfile(profileId) {
     // Render Selected Profile Summary Card
     renderSelectedProfileSummaryCard(p);
 
-    // Populate Maslak selection interface
+    // Populate Maslak & Marital Status selectors (auto-select target's own Marital Status by default)
     populateMaslakSelector(p, allProfiles);
+    populateMaritalStatusSelector(p, allProfiles);
 
     // Update Eligible Candidates Quick Count
     updateQuickCountNotice(p, allProfiles);
@@ -1019,6 +1320,8 @@ function renderSelectedProfileSummaryCard(p) {
     const ageObj = AIMatchingEngine.calculateExactAge(dob);
     const ageDisplay = ageObj ? `${ageObj.years} yrs, ${ageObj.months} mos` : (p.Age || p.age || '—') + ' yrs';
     const maslak = p.Maslak || p.maslak || 'Unspecified';
+    const maritalStatus = p['Marital Status'] || p.marital_status || 'Unspecified';
+    const height = p.Height || p.height || '—';
     const prefRange = p['Preferred Age Range'] || p.preferred_age_range || 'Not Specified';
     const city = p.City || p.city || '—';
     const state = p.State || p.state || '—';
@@ -1046,6 +1349,7 @@ function renderSelectedProfileSummaryCard(p) {
                     <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
                         <span class="font-mono text-xs font-semibold px-2 py-0.5 bg-gold/20 text-wine rounded-md border border-gold/30">${pid}</span>
                         <span class="text-xs px-2 py-0.5 rounded-full ${gender === 'Female' ? 'bg-pink-100 text-pink-800' : 'bg-blue-100 text-blue-800'} font-semibold text-[11px]">${gender}</span>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-gold/15 text-wine border border-gold/30 font-medium">${maritalStatus}</span>
                     </div>
                 </div>
             </div>
@@ -1058,8 +1362,9 @@ function renderSelectedProfileSummaryCard(p) {
                 <span class="text-[10px] text-wine/50 block font-mono">(${dob || 'No DOB'})</span>
             </div>
             <div>
-                <span class="text-wine/60 text-[11px] block">Maslak / Sect:</span>
+                <span class="text-wine/60 text-[11px] block">Maslak / Height:</span>
                 <span class="font-semibold text-wine">${maslak}</span>
+                <span class="text-[10px] text-wine/70 block">Height: <strong>${height}</strong></span>
                 ${!isStandardMaslak ? '<span class="text-[10px] text-amber-700 block font-medium">⚠️ Review needed</span>' : ''}
             </div>
             <div>
@@ -1081,6 +1386,7 @@ function clearSelectedMatchingProfile() {
     matchingState.selectedProfileId = null;
     matchingState.selectedProfile = null;
     matchingState.selectedMaslaks = [];
+    matchingState.selectedMaritalStatuses = [];
     matchingState.rawResult = null;
     matchingState.filteredMatches = [];
 
@@ -1123,6 +1429,16 @@ function clearSelectedMatchingProfile() {
 
     const chipsContainer = document.getElementById('matchSelectionOrderChips');
     if (chipsContainer) chipsContainer.innerHTML = '<span class="text-wine/40 italic">None</span>';
+
+    // Reset Marital Status selector
+    const primaryMaritalLbl = document.getElementById('lblPrimaryMarital');
+    if (primaryMaritalLbl) primaryMaritalLbl.textContent = 'Never Married';
+    const primaryMaritalCnt = document.getElementById('cntPrimaryMarital');
+    if (primaryMaritalCnt) primaryMaritalCnt.textContent = '—';
+    const chkPrimaryMarital = document.getElementById('chkPrimaryMarital');
+    if (chkPrimaryMarital) chkPrimaryMarital.checked = false;
+    const addMaritalContainer = document.getElementById('matchAdditionalMaritalContainer');
+    if (addMaritalContainer) addMaritalContainer.innerHTML = '<div class="text-xs text-wine/40 col-span-2">Select a profile to load Marital Status options.</div>';
 }
 
 // Populate Maslak selection interface with dynamic values and counts
@@ -1138,8 +1454,9 @@ function populateMaslakSelector(selectedProfile, allProfiles) {
     if (primaryLabel) primaryLabel.textContent = sMaslak || 'Unspecified';
     if (chkPrimary) chkPrimary.checked = true;
 
-    // Count opposite-gender profiles for primary Maslak
+    // Count opposite-gender eligible (non-Closed, non-Nikah Done) profiles for primary Maslak
     const primaryOppositeCount = allProfiles.filter(p => {
+        if (AIMatchingEngine.isExcludedStatus(p.status)) return false;
         const g = (p.Gender || p.gender || '').trim();
         const m = (p.Maslak || p.maslak || '').trim();
         return g.toLowerCase() === targetGender.toLowerCase() && 
@@ -1166,6 +1483,7 @@ function populateMaslakSelector(selectedProfile, allProfiles) {
         let html = '';
         additionalMaslaks.forEach((maslak, idx) => {
             const count = allProfiles.filter(p => {
+                if (AIMatchingEngine.isExcludedStatus(p.status)) return false;
                 const g = (p.Gender || p.gender || '').trim();
                 const m = (p.Maslak || p.maslak || '').trim();
                 return g.toLowerCase() === targetGender.toLowerCase() && 
@@ -1232,18 +1550,150 @@ function handleMaslakSelectionChange() {
     }
 
     const warning = document.getElementById('matchMaslakWarning');
-    const executeBtn = document.getElementById('btnExecuteMatch');
-
-    if (selectedList.length === 0) {
-        if (warning) warning.classList.remove('hidden');
-        if (executeBtn) executeBtn.disabled = true;
-    } else {
-        if (warning) warning.classList.add('hidden');
-        if (executeBtn && matchingState.selectedProfileId) {
-            executeBtn.disabled = false;
-        }
+    if (warning) {
+        warning.classList.toggle('hidden', selectedList.length > 0);
     }
 
+    syncMatchExecuteButtonState();
+    saveMatchingStateToSession();
+}
+
+function syncMatchExecuteButtonState() {
+    const executeBtn = document.getElementById('btnExecuteMatch');
+    if (!executeBtn) return;
+    const hasProfile = !!matchingState.selectedProfileId;
+    const hasMaslak = (matchingState.selectedMaslaks || []).length > 0;
+    const hasMarital = (matchingState.selectedMaritalStatuses || []).length > 0;
+    executeBtn.disabled = !(hasProfile && hasMaslak && hasMarital);
+}
+
+// Populate Marital Status multi-select defaulting ONLY to target's own Marital Status
+function populateMaritalStatusSelector(selectedProfile, allProfiles) {
+    const sMaritalRaw = (selectedProfile['Marital Status'] || selectedProfile.marital_status || '').trim();
+    const sMaritalNorm = AIMatchingEngine.normalizeMaritalStatus(sMaritalRaw);
+    const targetGender = matchingState.direction === 'bride' ? 'Male' : 'Female';
+
+    const maritalPool = [...CANONICAL_MARITAL_STATUSES];
+    if (sMaritalRaw && !maritalPool.some(m => AIMatchingEngine.normalizeMaritalStatus(m) === sMaritalNorm)) {
+        maritalPool.unshift(sMaritalRaw);
+    }
+
+    const primaryVal = sMaritalRaw || CANONICAL_MARITAL_STATUSES[0];
+    const hasKnownTargetMarital = !!sMaritalRaw;
+
+    const primaryContainer = document.getElementById('matchPrimaryMaritalContainer');
+    const primaryLabel = document.getElementById('lblPrimaryMarital');
+    const primaryCount = document.getElementById('cntPrimaryMarital');
+    const primaryBadge = document.getElementById('badgePrimaryMarital');
+    const chkPrimary = document.getElementById('chkPrimaryMarital');
+
+    if (primaryContainer) {
+        primaryContainer.dataset.maritalValue = primaryVal;
+    }
+    if (primaryLabel) primaryLabel.textContent = hasKnownTargetMarital ? primaryVal : `${primaryVal} (Target Unspecified)`;
+    if (primaryBadge) {
+        primaryBadge.textContent = hasKnownTargetMarital ? 'Same Marital Status — Ranked First' : 'Unspecified — All Selected';
+    }
+    if (chkPrimary) {
+        chkPrimary.value = primaryVal;
+        chkPrimary.checked = true;
+    }
+
+    const countByMarital = (val) => allProfiles.filter(p => {
+        if (AIMatchingEngine.isExcludedStatus(p.status)) return false;
+        const g = (p.Gender || p.gender || '').trim();
+        const m = (p['Marital Status'] || p.marital_status || '').trim();
+        return g.toLowerCase() === targetGender.toLowerCase() &&
+               AIMatchingEngine.normalizeMaritalStatus(m) === AIMatchingEngine.normalizeMaritalStatus(val);
+    }).length;
+
+    if (primaryCount) {
+        primaryCount.textContent = `${countByMarital(primaryVal)} eligible ${targetGender.toLowerCase()}s`;
+    }
+
+    const additionalStatuses = maritalPool.filter(
+        m => AIMatchingEngine.normalizeMaritalStatus(m) !== AIMatchingEngine.normalizeMaritalStatus(primaryVal)
+    );
+
+    const addContainer = document.getElementById('matchAdditionalMaritalContainer');
+    if (addContainer) {
+        let html = '';
+        additionalStatuses.forEach((statusOpt, idx) => {
+            const count = countByMarital(statusOpt);
+            // If target has no specified marital status, check all canonical options so nothing is dropped accidentally
+            const checkedAttr = hasKnownTargetMarital ? '' : 'checked';
+            html += `
+                <div class="flex items-center justify-between p-2 rounded-xl hover:bg-[#FAF8F5] border border-gold/10 transition">
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" id="chkMaritalAdd_${idx}" value="${statusOpt}" ${checkedAttr} class="additional-marital-chk w-4 h-4 text-wine accent-wine rounded border-gold/30 cursor-pointer" onchange="handleMaritalStatusChange()">
+                        <label for="chkMaritalAdd_${idx}" class="text-xs font-medium text-wine cursor-pointer">${statusOpt}</label>
+                    </div>
+                    <span class="text-[11px] text-wine/50 font-mono">${count}</span>
+                </div>
+            `;
+        });
+        addContainer.innerHTML = html;
+    }
+
+    handleMaritalStatusChange();
+}
+
+function handleMaritalStatusChange() {
+    const sProfile = matchingState.selectedProfile;
+    const sMarital = sProfile ? (sProfile['Marital Status'] || sProfile.marital_status || '').trim() : '';
+    const chkPrimary = document.getElementById('chkPrimaryMarital');
+    const primaryVal = (chkPrimary && chkPrimary.value) ? chkPrimary.value : (sMarital || CANONICAL_MARITAL_STATUSES[0]);
+
+    const selected = [];
+    if (chkPrimary && chkPrimary.checked && primaryVal) {
+        selected.push(primaryVal);
+    }
+
+    document.querySelectorAll('.additional-marital-chk:checked').forEach(chk => {
+        const val = chk.value;
+        if (!selected.some(m => AIMatchingEngine.normalizeMaritalStatus(m) === AIMatchingEngine.normalizeMaritalStatus(val))) {
+            selected.push(val);
+        }
+    });
+
+    matchingState.selectedMaritalStatuses = selected;
+
+    const warning = document.getElementById('matchMaritalWarning');
+    if (warning) {
+        warning.classList.toggle('hidden', selected.length > 0);
+    }
+
+    syncMatchExecuteButtonState();
+    saveMatchingStateToSession();
+}
+
+function selectAllMatchingMaritalStatuses() {
+    const chkPrimary = document.getElementById('chkPrimaryMarital');
+    if (chkPrimary) chkPrimary.checked = true;
+    document.querySelectorAll('.additional-marital-chk').forEach(chk => {
+        chk.checked = true;
+    });
+    handleMaritalStatusChange();
+}
+
+function resetDefaultMatchingMaritalStatuses() {
+    const chkPrimary = document.getElementById('chkPrimaryMarital');
+    if (chkPrimary) chkPrimary.checked = true;
+    const sProfile = matchingState.selectedProfile;
+    const hasKnownTargetMarital = !!(sProfile && (sProfile['Marital Status'] || sProfile.marital_status || '').trim());
+    document.querySelectorAll('.additional-marital-chk').forEach(chk => {
+        chk.checked = !hasKnownTargetMarital;
+    });
+    handleMaritalStatusChange();
+}
+
+function handleAgeFlexibilityChange(val) {
+    const flex = Number(val) === 4 ? 4 : 2;
+    matchingState.ageFlexibility = flex;
+    const optFlex = document.getElementById('optMatchPrefFlexible');
+    if (optFlex) {
+        optFlex.textContent = `Flexible (±${flex} Yrs)`;
+    }
     saveMatchingStateToSession();
 }
 
@@ -1286,11 +1736,10 @@ function updateQuickCountNotice(p, allProfiles) {
     const targetGender = matchingState.direction === 'bride' ? 'Male' : 'Female';
     const eligibleOpposite = allProfiles.filter(item => {
         const itemGender = (item.Gender || item.gender || '').trim().toLowerCase();
-        const itemStatus = (item.status || '').trim();
-        return itemGender === targetGender.toLowerCase() && (itemStatus === 'New' || itemStatus === 'Reviewed');
+        return itemGender === targetGender.toLowerCase() && !AIMatchingEngine.isExcludedStatus(item.status);
     }).length;
 
-    notice.textContent = `Ready to search across ${eligibleOpposite} eligible ${targetGender.toLowerCase()} profiles (New & Reviewed).`;
+    notice.textContent = `Ready to search across ${eligibleOpposite} eligible ${targetGender.toLowerCase()} profiles (excluding Closed & Nikah Done).`;
 }
 
 // Transform server RPC response into UI match structure
@@ -1301,6 +1750,11 @@ function transformRpcResult(data) {
         const fullProfile = allProfiles.find(p => (p.profileId || p.profile_id) === m.profile_id) || {};
         const prefStatus = m.combined_pref_status || m.mutual_pref_status || 'OUTSIDE_RANGE';
         const matchedMaslak = m.matched_maslak || m.matched_maslak_orig || m.maslak || '';
+        const rawStatus = (m.status !== undefined && m.status !== null && String(m.status).trim() !== '')
+            ? m.status
+            : fullProfile.status;
+        const resolvedStatus = (rawStatus !== undefined && rawStatus !== null) ? String(rawStatus).trim() : '';
+
         return {
             candidate: fullProfile,
             profileId: m.profile_id,
@@ -1310,6 +1764,13 @@ function transformRpcResult(data) {
             age: m.age,
             maslak: m.maslak,
             matchedMaslak: matchedMaslak,
+            maritalStatus: m.marital_status || fullProfile['Marital Status'] || fullProfile.marital_status || '',
+            isSameMaritalStatus: m.is_same_marital_status !== undefined ? m.is_same_marital_status : false,
+            maritalPriority: m.marital_priority ?? 1,
+            height: m.height || fullProfile.Height || fullProfile.height || '',
+            heightInches: m.height_inches ?? null,
+            selectedHeightInches: m.selected_height_inches ?? null,
+            ageFlexibility: m.age_flexibility ?? data.summary?.age_flexibility ?? matchingState.ageFlexibility ?? 2,
             groupType: m.group_type,
             groupPriority: m.group_priority ?? 1,
             isSameMaslak: m.is_same_maslak !== undefined ? m.is_same_maslak : (m.group_type === 'SAME_MASLAK'),
@@ -1320,13 +1781,14 @@ function transformRpcResult(data) {
             mutualPref: {
                 combinedStatus: prefStatus,
                 combinedRank: m.combined_pref_rank ?? m.mutual_pref_rank ?? 3,
-                combinedLabel: String(prefStatus).replace(/_/g, ' ')
+                combinedLabel: String(prefStatus).replace(/_/g, ' '),
+                flexibility: m.age_flexibility ?? data.summary?.age_flexibility ?? matchingState.ageFlexibility ?? 2
             },
             explanation: m.explanation || m.match_explanation || '',
             city: m.city || fullProfile.City || fullProfile.city || '',
             state: m.state || fullProfile.State || fullProfile.state || '',
             photoUrl: m.photo_url || fullProfile.photoUrl || fullProfile.photo_url || '',
-            status: m.status || fullProfile.status || 'New',
+            status: resolvedStatus,
             salary: m.salary !== undefined ? m.salary : (fullProfile.salary || fullProfile.Salary),
             education: m.education || fullProfile.education || fullProfile.Education || '',
             occupation: m.occupation || fullProfile.occupation || fullProfile.Profession || '',
@@ -1335,7 +1797,11 @@ function transformRpcResult(data) {
     };
 
     const orderedMatches = (data.paginated_matches || []).map(mapCandidate);
-    const top5Matches = (data.top5 || []).map(mapCandidate);
+    // Defense-in-depth: strictly enforce BOTH_EXACT only for Top 5
+    const top5Matches = (data.top5 || [])
+        .map(mapCandidate)
+        .filter(m => m.mutualPref && m.mutualPref.combinedStatus === 'BOTH_EXACT')
+        .slice(0, 5);
     const top5Ids = new Set(top5Matches.map(m => String(m.profileId || m.profile_id)));
 
     // Build groups from ordered matches (both complete groups and strictly partitioned remaining groups)
@@ -1381,7 +1847,8 @@ function transformRpcResult(data) {
             flexibleCount: data.summary.flexible_count,
             outsideCount: data.summary.outside_count,
             missingCount: data.summary.missing_count,
-            totalEligibleMatches: data.summary.total_eligible_matches
+            totalEligibleMatches: data.summary.total_eligible_matches,
+            ageFlexibility: data.summary.age_flexibility ?? matchingState.ageFlexibility ?? 2
         },
         allOrderedMatches: orderedMatches,
         top5: top5Matches,
@@ -1399,14 +1866,22 @@ async function runAIMatching() {
         return;
     }
 
-    const targetStatus = (sProfile.status || '').trim();
-    if (targetStatus !== 'New' && targetStatus !== 'Reviewed') {
-        showDialog('warning', 'Ineligible Target Profile', `Selected profile ${sProfile.profileId || sProfile.profile_id} has status "${targetStatus}". AI Matching strictly requires target profiles to be "New" or "Reviewed".`);
+    if (AIMatchingEngine.isClosedStatus(sProfile.status)) {
+        showDialog('warning', 'Profile Closed', `Selected profile ${sProfile.profileId || sProfile.profile_id} has status "${(sProfile.status || '').trim()}". Closed and Nikah Done profiles are excluded from AI Matching.`);
+        return;
+    }
+    if (AIMatchingEngine.isNikahDoneStatus(sProfile.status)) {
+        showDialog('warning', 'Nikah Done', `Selected profile ${sProfile.profileId || sProfile.profile_id} has status "Nikah Done" 💍. Married profiles are excluded from AI Matching.`);
         return;
     }
 
     if (matchingState.selectedMaslaks.length === 0) {
         showDialog('warning', 'Maslak Required', 'Please select at least one Maslak group.');
+        return;
+    }
+
+    if ((matchingState.selectedMaritalStatuses || []).length === 0) {
+        showDialog('warning', 'Marital Status Required', 'Please select at least one Marital Status.');
         return;
     }
 
@@ -1422,6 +1897,18 @@ async function runAIMatching() {
         let matchResult = null;
 
         const statusFilter = (document.getElementById('fltMatchStatus') ? document.getElementById('fltMatchStatus').value : null) || matchingState.statusFilter || 'All';
+        const flexEl = document.getElementById('fltMatchAgeFlexibility');
+        const ageFlexibility = Number(flexEl ? flexEl.value : matchingState.ageFlexibility) === 4 ? 4 : 2;
+        matchingState.ageFlexibility = ageFlexibility;
+        const optFlex = document.getElementById('optMatchPrefFlexible');
+        if (optFlex) optFlex.textContent = `Flexible (±${ageFlexibility} Yrs)`;
+
+        const sMaritalNorm = AIMatchingEngine.normalizeMaritalStatus(sProfile['Marital Status'] || sProfile.marital_status || '');
+        const allCanonicalSelected = CANONICAL_MARITAL_STATUSES.every(
+            m => matchingState.selectedMaritalStatuses.some(sel => AIMatchingEngine.normalizeMaritalStatus(sel) === AIMatchingEngine.normalizeMaritalStatus(m))
+        );
+        // When target marital status is missing and all 3 canonical defaults remain checked, pass null to avoid dropping unspecified candidates
+        const effectiveMaritalFilter = (!sMaritalNorm && allCanonicalSelected) ? null : matchingState.selectedMaritalStatuses;
 
         // Mode A: Standalone mock preview harness (preview_ai_matching.html)
         if (window.IS_MOCK_PREVIEW) {
@@ -1433,7 +1920,9 @@ async function runAIMatching() {
                 matchingState.selectedMaslaks,
                 matchingState.direction,
                 null,
-                statusFilter
+                statusFilter,
+                effectiveMaritalFilter,
+                ageFlexibility
             );
         } else {
             // Mode B: Production Supabase Mode — STRICTLY uses authorized server RPC.
@@ -1452,7 +1941,9 @@ async function runAIMatching() {
                 p_max_age_gap_days: null,
                 p_city_state_search: null,
                 p_page: 1,
-                p_page_size: 500
+                p_page_size: 5000,
+                p_selected_marital_statuses: effectiveMaritalFilter,
+                p_age_flexibility: ageFlexibility
             });
 
             if (error) {
@@ -1534,6 +2025,7 @@ function renderMatchingKpis(summary) {
     const kpiContainer = document.getElementById('matchKpiContainer');
     if (!kpiContainer) return;
 
+    const flex = summary.ageFlexibility ?? matchingState.ageFlexibility ?? 2;
     const cards = [
         { label: 'Examined', val: summary.totalExamined, color: 'text-wine', bg: 'bg-white' },
         { label: 'Opposite Gender', val: summary.oppositeGenderCount, color: 'text-blue-800', bg: 'bg-blue-50/50' },
@@ -1541,7 +2033,7 @@ function renderMatchingKpis(summary) {
         { label: 'Additional Maslak', val: summary.additionalMaslakCount, color: 'text-indigo-800', bg: 'bg-indigo-50/50' },
         { label: 'Age-Direction OK', val: summary.ageDirectionEligibleCount, color: 'text-gold-dk', bg: 'bg-gold/10' },
         { label: 'Both Pref Match', val: summary.bothExactCount, color: 'text-emerald-700', bg: 'bg-emerald-50' },
-        { label: 'Flexible (±2 Yrs)', val: summary.flexibleCount, color: 'text-amber-700', bg: 'bg-amber-50' },
+        { label: `Flexible (±${flex} Yrs)`, val: summary.flexibleCount, color: 'text-amber-700', bg: 'bg-amber-50' },
         { label: 'Outside / Review', val: summary.outsideCount + summary.missingCount, color: 'text-purple-700', bg: 'bg-purple-50' }
     ];
 
@@ -1596,45 +2088,107 @@ function renderTop5Recommended(top5List) {
     container.innerHTML = html;
 }
 
-// Render Grouped Results Sections
+// Render Grouped Results Sections (Rest Section: Remaining Exact + All Flexible / Outside / Review)
+// Shows ALL remaining matches cleanly without arbitrary 12-per-group truncation, respecting filters & pagination.
 function renderGroupedResults(result) {
     const container = document.getElementById('matchGroupsContainer');
-    if (!container) return;
+    if (!container || !result) return;
 
-    // Deduplication partition: Use remainingGroups or filter out top5 candidates
+    // Deduplication partition: strictly exclude candidates featured in Top 5!
     // INVARIANT: Top5ProfileIDs ∩ RemainingGroupProfileIDs = ∅
     const top5Ids = new Set((result.top5 || []).map(m => String(m.profileId || m.profile_id)));
-    const groupsToRender = (result.remainingGroups && result.remainingGroups.length > 0)
-        ? result.remainingGroups
-        : (result.groups || []).map(g => ({
-            ...g,
-            matches: (g.matches || []).filter(m => !top5Ids.has(String(m.profileId || m.profile_id)))
-        }));
+    const sourceRestMatches = (matchingState.filteredMatches && matchingState.filteredMatches.length >= 0 && matchingState.rawResult === result)
+        ? matchingState.filteredMatches.filter(m => !top5Ids.has(String(m.profileId || m.profile_id)))
+        : (result.allOrderedMatches || []).filter(m => !top5Ids.has(String(m.profileId || m.profile_id)));
+
+    const totalRest = sourceRestMatches.length;
+    const rawPageSize = matchingState.pageSize;
+    const showAll = rawPageSize === 'all' || rawPageSize === 0 || Number(rawPageSize) <= 0;
+    const pageSizeNum = showAll ? totalRest : Math.max(1, parseInt(rawPageSize, 10) || 50);
+    const currentPage = Math.max(1, matchingState.currentPage || 1);
+    const startIdx = showAll ? 0 : (currentPage - 1) * pageSizeNum;
+    const visibleSlice = showAll ? sourceRestMatches : sourceRestMatches.slice(startIdx, startIdx + pageSizeNum);
+
+    // Group visible slice preserving configured Maslak group order
+    const visibleGroupMap = new Map();
+    const sProfile = matchingState.selectedProfile;
+    const sMaslak = sProfile ? (sProfile.Maslak || sProfile.maslak || '').trim() : '';
+
+    visibleSlice.forEach(item => {
+        const groupKey = item.matchedMaslak || item.maslak || 'Unspecified';
+        if (!visibleGroupMap.has(groupKey)) {
+            visibleGroupMap.set(groupKey, {
+                groupType: item.groupType || (item.isSameMaslak ? 'SAME_MASLAK' : 'ADDITIONAL_MASLAK'),
+                maslak: groupKey,
+                title: item.isSameMaslak ? `Same Maslak Matches — ${groupKey}` : `Additional Maslak Matches — ${groupKey}`,
+                matches: []
+            });
+        }
+        visibleGroupMap.get(groupKey).matches.push(item);
+    });
+
+    // Preserve empty base group headers when no search/filter has hidden groups, so users see Top 5 partition clarity
+    const baseGroups = (result.remainingGroups && result.remainingGroups.length > 0) ? result.remainingGroups : (result.groups || []);
+    const orderedGroups = [];
+    const seenGroupKeys = new Set();
+
+    baseGroups.forEach(bg => {
+        const key = bg.maslak;
+        if (visibleGroupMap.has(key)) {
+            orderedGroups.push(visibleGroupMap.get(key));
+            seenGroupKeys.add(key);
+        } else if (totalRest === 0 && !(matchingState.activeFilters && (matchingState.activeFilters.search || matchingState.activeFilters.preference !== 'All' || matchingState.activeFilters.maslak !== 'All' || matchingState.activeFilters.status !== 'All' || matchingState.activeFilters.ageGap !== 'All'))) {
+            orderedGroups.push({
+                groupType: bg.groupType,
+                maslak: key,
+                title: bg.title || (bg.groupType === 'SAME_MASLAK' ? `Same Maslak Matches — ${sMaslak || key}` : `Additional Maslak Matches — ${key}`),
+                matches: []
+            });
+            seenGroupKeys.add(key);
+        }
+    });
+
+    visibleGroupMap.forEach((grp, key) => {
+        if (!seenGroupKeys.has(key)) {
+            orderedGroups.push(grp);
+        }
+    });
+
+    if (orderedGroups.length === 0) {
+        container.innerHTML = `
+            <div class="bg-white border border-gold/20 rounded-2xl p-6 text-center text-wine/60 text-sm">
+                ${(result.top5 && result.top5.length > 0 && matchingState.filteredMatches.every(m => top5Ids.has(String(m.profileId || m.profile_id))))
+                    ? 'All matching candidates for the active filters are shown in the Top 5 Recommended section above.'
+                    : 'No remaining matches found for the selected criteria.'}
+            </div>
+        `;
+        return;
+    }
 
     let html = '';
-    groupsToRender.forEach(group => {
+    orderedGroups.forEach(group => {
         const isPrimary = (group.groupType === 'SAME_MASLAK');
-        const remainingMatches = (group.matches || []).filter(m => !top5Ids.has(String(m.profileId || m.profile_id)));
+        const remainingMatches = group.matches || [];
         const candidateCount = remainingMatches.length;
 
         html += `
             <div class="bg-white border ${isPrimary ? 'border-emerald-300' : 'border-gold/20'} rounded-2xl p-5 shadow-sm space-y-4">
-                <div class="flex items-center justify-between pb-3 border-b border-gold/15">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-gold/15">
                     <div class="flex items-center gap-2.5">
-                        <span class="w-3 h-3 rounded-full ${isPrimary ? 'bg-emerald-500' : 'bg-gold'}"></span>
+                        <span class="w-3 h-3 rounded-full shrink-0 ${isPrimary ? 'bg-emerald-500' : 'bg-gold'}"></span>
                         <div>
                             <h3 class="font-serif text-lg font-bold text-wine">${group.title}</h3>
-                            <p class="text-xs text-wine/60">Ranked by closest age gap in days and mutual preferences (excluding Top 5).</p>
+                            <p class="text-xs text-wine/60">Includes remaining Exact matches plus all Flexible &amp; reviewable candidates (Same Maslak &amp; Same Marital Status prioritized).</p>
                         </div>
                     </div>
-                    <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${isPrimary ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-gold/20 text-wine border border-gold/40'}">
+                    <span class="text-xs font-semibold px-2.5 py-1 rounded-full self-start sm:self-auto shrink-0 ${isPrimary ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-gold/20 text-wine border border-gold/40'}">
                         ${candidateCount} ${candidateCount === 1 ? 'Candidate' : 'Candidates'}
                     </span>
                 </div>
                 ${candidateCount === 0
-                    ? '<div class="text-center py-6 text-wine/40 text-xs italic">All candidates in this group are featured in Top 5 Recommended.</div>'
+                    ? '<div class="text-center py-6 text-wine/40 text-xs italic">All exact candidates in this group are featured in Top 5 Recommended above.</div>'
                     : `<div class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
-                        ${remainingMatches.slice(0, 12).map((m, idx) => createMatchCardHtml(m, idx + 1, false)).join('')}
+                        ${remainingMatches.map((m, idx) => createMatchCardHtml(m, startIdx + idx + 1, false)).join('')}
                        </div>`
                 }
             </div>
@@ -1651,13 +2205,16 @@ function createMatchCardHtml(m, rankNumber, isTop5) {
     const age = m.age;
     const ageDiffText = m.ageDiff ? m.ageDiff.display : '—';
     const maslak = m.maslak;
+    const maritalStatus = m.maritalStatus || (m.candidate && (m.candidate['Marital Status'] || m.candidate.marital_status)) || '—';
+    const heightDisplay = m.height || (m.candidate && (m.candidate.Height || m.candidate.height)) || '—';
     const isSameMaslak = m.isSameMaslak;
+    const isSameMarital = m.isSameMaritalStatus;
     const prefStatus = m.mutualPref ? m.mutualPref.combinedStatus : 'MISSING';
+    const flexYears = (m.mutualPref && m.mutualPref.flexibility) || m.ageFlexibility || matchingState.ageFlexibility || 2;
     const explanation = m.explanation || '';
     const city = m.city || '—';
     const state = m.state || '—';
-    const status = m.status || 'New';
-    const isShortlisted = (status === 'Shortlisted');
+    const status = m.status || '—';
 
     const sProfile = matchingState.selectedProfile;
     const sPid = sProfile ? (sProfile.profileId || sProfile.profile_id) : '';
@@ -1671,7 +2228,7 @@ function createMatchCardHtml(m, rankNumber, isTop5) {
         prefBadgeText = 'Both Preferences Match';
     } else if (prefStatus === 'ONE_EXACT_ONE_FLEXIBLE' || prefStatus === 'BOTH_FLEXIBLE') {
         prefBadgeClass = 'bg-amber-100 text-amber-800 border-amber-300';
-        prefBadgeText = 'Flexible (±2 Yrs)';
+        prefBadgeText = `Flexible (±${flexYears} Yrs)`;
     } else if (prefStatus === 'OUTSIDE') {
         prefBadgeClass = 'bg-orange-100 text-orange-800 border-orange-300';
         prefBadgeText = 'Outside Stated Preference';
@@ -1683,6 +2240,10 @@ function createMatchCardHtml(m, rankNumber, isTop5) {
     const maslakBadge = isSameMaslak
         ? `<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">Same Maslak</span>`
         : `<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">Additional: ${m.matchedMaslak}</span>`;
+
+    const maritalBadge = isSameMarital
+        ? `<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-teal-100 text-teal-800 border border-teal-300">Same Marital: ${maritalStatus}</span>`
+        : `<span class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-stone-100 text-stone-700 border border-stone-200">${maritalStatus}</span>`;
 
     const reviewBadge = m.manualReviewRequired
         ? `<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-300">⚠️ Manual Review</span>`
@@ -1709,6 +2270,7 @@ function createMatchCardHtml(m, rankNumber, isTop5) {
 
                 <div class="flex flex-wrap gap-1.5 mb-2.5">
                     ${maslakBadge}
+                    ${maritalBadge}
                     <span class="px-2 py-0.5 text-[10px] font-bold rounded-full ${prefBadgeClass} border">
                         ${prefBadgeText}
                     </span>
@@ -1722,8 +2284,8 @@ function createMatchCardHtml(m, rankNumber, isTop5) {
                         <span class="text-[10px] text-wine/70 block">${ageDiffText}</span>
                     </div>
                     <div>
-                        <span class="text-[10px] text-wine/50 block">Maslak:</span>
-                        <span class="font-bold text-wine">${maslak}</span>
+                        <span class="text-[10px] text-wine/50 block">Height / Status:</span>
+                        <span class="font-bold text-wine">${heightDisplay}</span>
                         <span class="text-[10px] text-wine/70 block">${status}</span>
                     </div>
                 </div>
@@ -1776,10 +2338,11 @@ function applyMatchingFilters() {
         search: searchVal
     };
 
-    let list = matchingState.rawResult.allOrderedMatches;
+    let list = (matchingState.rawResult.allOrderedMatches || []).filter(m => !AIMatchingEngine.isExcludedStatus(m.status));
 
     if (statusFlt !== 'All') {
-        list = list.filter(m => (m.status || '').toLowerCase() === statusFlt.toLowerCase());
+        const targetStatusNorm = statusFlt.trim().toLowerCase();
+        list = list.filter(m => String(m.status || '').trim().toLowerCase() === targetStatusNorm);
     }
 
     if (maslakFlt !== 'All') {
@@ -1920,30 +2483,40 @@ function checkMatchingProfileIdMatch(target, pidQuery) {
     matchingState.filteredMatches = list;
     matchingState.currentPage = 1;
 
+    // Keep Top 5 and Rest groups synchronized with toolbar filters
+    const top5Ids = new Set(((matchingState.rawResult && matchingState.rawResult.top5) || []).map(m => String(m.profileId || m.profile_id)));
+    const filteredTop5 = list.filter(m => top5Ids.has(String(m.profileId || m.profile_id)) && m.mutualPref && m.mutualPref.combinedStatus === 'BOTH_EXACT').slice(0, 5);
+    renderTop5Recommended(filteredTop5);
+    renderGroupedResults(matchingState.rawResult);
     renderMatchingPagination();
 }
 
-// Render pagination bar
+// Render pagination bar for Rest section matches (remaining Exact + all Flexible / review matches)
 function renderMatchingPagination() {
     const container = document.getElementById('matchPaginationContainer');
     if (!container) return;
 
-    const total = matchingState.filteredMatches.length;
-    const pageSize = matchingState.pageSize || 10;
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    const currentPage = matchingState.currentPage || 1;
+    const top5Ids = new Set(((matchingState.rawResult && matchingState.rawResult.top5) || []).map(m => String(m.profileId || m.profile_id)));
+    const restMatches = (matchingState.filteredMatches || []).filter(m => !top5Ids.has(String(m.profileId || m.profile_id)));
+    const total = restMatches.length;
+    const rawPageSize = matchingState.pageSize;
+    const showAll = rawPageSize === 'all' || rawPageSize === 0 || Number(rawPageSize) <= 0;
+    const pageSize = showAll ? Math.max(1, total) : (parseInt(rawPageSize, 10) || 50);
+    const totalPages = showAll ? 1 : Math.max(1, Math.ceil(total / pageSize));
+    const currentPage = Math.min(totalPages, Math.max(1, matchingState.currentPage || 1));
 
-    const start = total === 0 ? 0 : (currentPage - 1) * pageSize + 1;
-    const end = Math.min(total, currentPage * pageSize);
+    const start = total === 0 ? 0 : (showAll ? 1 : (currentPage - 1) * pageSize + 1);
+    const end = total === 0 ? 0 : (showAll ? total : Math.min(total, currentPage * pageSize));
 
     container.innerHTML = `
-        <div class="flex items-center gap-2">
-            <span>Showing <span class="font-bold text-wine">${start}</span> to <span class="font-bold text-wine">${end}</span> of <span class="font-bold text-wine">${total}</span> matches</span>
+        <div class="flex items-center gap-2 flex-wrap">
+            <span>Rest Matches: Showing <span class="font-bold text-wine">${start}</span> to <span class="font-bold text-wine">${end}</span> of <span class="font-bold text-wine">${total}</span></span>
             <span class="text-wine/40">|</span>
             <select onchange="changeMatchingPageSize(this.value)" class="text-xs bg-[#FAF8F5] border border-gold/30 rounded-lg px-2 py-1 text-wine">
-                <option value="10" ${pageSize === 10 ? 'selected' : ''}>10 per page</option>
-                <option value="25" ${pageSize === 25 ? 'selected' : ''}>25 per page</option>
-                <option value="50" ${pageSize === 50 ? 'selected' : ''}>50 per page</option>
+                <option value="all" ${showAll ? 'selected' : ''}>Show All</option>
+                <option value="25" ${!showAll && pageSize === 25 ? 'selected' : ''}>25 per page</option>
+                <option value="50" ${!showAll && pageSize === 50 ? 'selected' : ''}>50 per page</option>
+                <option value="100" ${!showAll && pageSize === 100 ? 'selected' : ''}>100 per page</option>
             </select>
         </div>
         <div class="flex items-center gap-1.5">
@@ -1955,18 +2528,23 @@ function renderMatchingPagination() {
 }
 
 function gotoMatchingPage(page) {
-    const total = matchingState.filteredMatches.length;
-    const pageSize = matchingState.pageSize || 10;
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const top5Ids = new Set(((matchingState.rawResult && matchingState.rawResult.top5) || []).map(m => String(m.profileId || m.profile_id)));
+    const total = (matchingState.filteredMatches || []).filter(m => !top5Ids.has(String(m.profileId || m.profile_id))).length;
+    const rawPageSize = matchingState.pageSize;
+    const showAll = rawPageSize === 'all' || rawPageSize === 0 || Number(rawPageSize) <= 0;
+    const pageSize = showAll ? Math.max(1, total) : (parseInt(rawPageSize, 10) || 50);
+    const totalPages = showAll ? 1 : Math.max(1, Math.ceil(total / pageSize));
 
     if (page < 1 || page > totalPages) return;
     matchingState.currentPage = page;
+    renderGroupedResults(matchingState.rawResult);
     renderMatchingPagination();
 }
 
 function changeMatchingPageSize(newSize) {
-    matchingState.pageSize = parseInt(newSize, 10);
+    matchingState.pageSize = (newSize === 'all') ? 'all' : (parseInt(newSize, 10) || 'all');
     matchingState.currentPage = 1;
+    renderGroupedResults(matchingState.rawResult);
     renderMatchingPagination();
 }
 
@@ -2161,6 +2739,10 @@ const PairWorkflowService = {
             status: item.status || item.pair_status || 'Active',
             stage: item.stage || 'Shortlisted',
             admin_notes: item.admin_notes || item.notes || '',
+            nikah_date: item.nikah_date || null,
+            confirmed_at: item.confirmed_at || item.created_at || new Date().toISOString(),
+            unpaired_at: item.unpaired_at || null,
+            unpair_reason: item.unpair_reason || '',
             created_at: item.created_at || new Date().toISOString(),
             updated_at: item.updated_at || new Date().toISOString(),
             released_at: item.released_at,
@@ -2682,9 +3264,13 @@ async function renderPairsList() {
         } else if (pStatus === 'Archived') {
             badgeColor = 'bg-gray-100 text-gray-700 border-gray-300';
             badgeText = 'Archived History';
+        } else if (String(pStatus).trim().toLowerCase() === 'nikah done') {
+            badgeColor = 'bg-emerald-100 text-emerald-900 border-emerald-300';
+            badgeText = 'Nikah Done 💍';
         }
 
         const confDate = (pair.confirmed_at || pair.created_at) ? new Date(pair.confirmed_at || pair.created_at).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+        const nikahDateText = pair.nikah_date ? new Date(pair.nikah_date + (String(pair.nikah_date).includes('T') ? '' : 'T00:00:00')).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
         const notes = pair.admin_notes || 'No notes added.';
         const unpairReason = pair.unpair_reason || '';
         const unpairDate = pair.unpaired_at ? new Date(pair.unpaired_at).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
@@ -2698,7 +3284,7 @@ async function renderPairsList() {
                             <span class="font-serif text-sm sm:text-base font-bold text-wine">${isActive ? 'Active Confirmed Pair' : 'Pair History Record'}</span>
                             <span class="px-2 py-0.5 text-[10px] sm:text-[11px] font-bold rounded-full ${badgeColor} border">${badgeText}</span>
                         </div>
-                        <span class="text-[11px] text-wine/50 font-mono">Confirmed: ${confDate}</span>
+                        <span class="text-[11px] text-wine/50 font-mono">${nikahDateText ? 'Nikah: ' + nikahDateText : 'Confirmed: ' + confDate}</span>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -2742,15 +3328,18 @@ async function renderPairsList() {
                 </div>
 
                 <div class="pt-3 border-t border-gold/15 flex flex-wrap items-center gap-2 text-xs">
-                    <button onclick="viewBothProfilesModal('${pair.bride.profile_id}', '${pair.groom.profile_id}')" class="px-3 py-1.5 rounded-xl border border-gold/30 bg-gold/10 hover:bg-gold/20 text-wine font-medium transition flex items-center gap-1">
+                    <button onclick="viewBothProfilesModal('${pair.bride.profile_id}', '${pair.groom.profile_id}')" class="min-h-[44px] px-3 py-1.5 rounded-xl border border-gold/30 bg-gold/10 hover:bg-gold/20 text-wine font-medium transition flex items-center gap-1">
                         <span>👁 Compare Profiles</span>
                     </button>
                     ${isActive ? `
-                        <button onclick="unpairAndRestoreMatrimonialPair('${pair.id}', '${pair.bride.profile_id}', '${pair.groom.profile_id}')" class="px-3 py-1.5 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold transition flex items-center gap-1.5 shadow-xs">
-                            <span>💍 Unpair & Restore Original Status</span>
+                        <button onclick="markConfirmedPairNikahDone('${pair.id}', '${pair.bride.profile_id}', '${pair.groom.profile_id}')" class="min-h-[44px] px-3.5 py-1.5 rounded-xl border border-emerald-400 bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition flex items-center gap-1.5 shadow-sm">
+                            <span>💍 Mark Nikah Done</span>
+                        </button>
+                        <button onclick="unpairAndRestoreMatrimonialPair('${pair.id}', '${pair.bride.profile_id}', '${pair.groom.profile_id}')" class="min-h-[44px] px-3 py-1.5 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold transition flex items-center gap-1.5 shadow-xs">
+                            <span>Unpair & Restore</span>
                         </button>
                     ` : `
-                        <button onclick="deletePairHistoryRecord('${pair.id}')" class="px-3 py-1.5 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-800 font-medium transition flex items-center gap-1 ml-auto">
+                        <button onclick="deletePairHistoryRecord('${pair.id}')" class="min-h-[44px] px-3 py-1.5 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-800 font-medium transition flex items-center gap-1 ml-auto">
                             <span>🗑️ Delete Pair History Record</span>
                         </button>
                     `}
@@ -2901,7 +3490,7 @@ async function unpairAndRestoreMatrimonialPair(pairId, brideId = '', groomId = '
     showDialog(
         'warning',
         'Unpair & Restore Original Status',
-        `Are you sure you want to unpair these profiles and restore their original profile statuses?\n\n• Bride: ${bName} (${bId}) — Restores to: ${bOrigStatus}\n• Groom: ${gName} (${gId}) — Restores to: ${gOrigStatus}\n\nEffects:\n1. The active 1-to-1 relationship is removed from Active Pairs.\n2. Both customer profiles remain safely in the database (never deleted).\n3. Both profiles may appear in AI Matchmaker again only if their restored status is "New" or "Reviewed" and all matching rules pass.\n\nEnter reason for unpairing (optional):`,
+        `Are you sure you want to unpair these profiles and restore their original profile statuses?\n\n• Bride: ${bName} (${bId}) — Restores to: ${bOrigStatus}\n• Groom: ${gName} (${gId}) — Restores to: ${gOrigStatus}\n\nEffects:\n1. The active 1-to-1 relationship is removed from Active Pairs.\n2. Both customer profiles remain safely in the database (never deleted).\n3. Both profiles may appear in AI Matchmaker again if their restored status is not "Closed" and all matching rules pass.\n\nEnter reason for unpairing (optional):`,
         async (reason) => {
             try {
                 await PairWorkflowService.unpairAndRestore(pairId, reason);
@@ -3773,4 +4362,8 @@ window.confirmShortlistSingleProfile = confirmShortlistSingleProfile;
 window.removeSingleProfileFromShortlist = removeSingleProfileFromShortlist;
 window.findMatchesForSingleShortlist = findMatchesForSingleShortlist;
 window.viewSingleProfileFromShortlist = viewSingleProfileFromShortlist;
+window.handleMaritalStatusChange = handleMaritalStatusChange;
+window.selectAllMatchingMaritalStatuses = selectAllMatchingMaritalStatuses;
+window.resetDefaultMatchingMaritalStatuses = resetDefaultMatchingMaritalStatuses;
+window.handleAgeFlexibilityChange = handleAgeFlexibilityChange;
 

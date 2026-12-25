@@ -1021,7 +1021,65 @@ tailwind.config = {
                 </div>
                 <p id="salaryHelper" class="mt-1 text-xs text-[#7C1D38]/60">Enter your salary in Indian Rupees.</p>
               </div>
-              <div class="field"><label for="city">City / Current Location</label><input id="city" name="City" type="text" placeholder="e.g. Mira Road, Mumbai"></div>
+              <div class="field relative" id="cityContainer">
+                <label for="city">City</label>
+                <div class="relative">
+                  <input
+                    id="city"
+                    name="City"
+                    type="text"
+                    readonly
+                    placeholder="Select city"
+                    autocomplete="off"
+                    class="w-full pr-10 cursor-pointer select-none"
+                    role="combobox"
+                    aria-expanded="false"
+                    aria-autocomplete="none"
+                    aria-controls="cityDropdown"
+                    aria-haspopup="listbox"
+                  >
+                  <button
+                    type="button"
+                    id="cityToggleBtn"
+                    tabindex="-1"
+                    aria-label="Toggle city options"
+                    class="absolute right-0 top-0 bottom-0 px-3 flex items-center justify-center text-wine/50 hover:text-wine transition focus:outline-none"
+                  >
+                    <svg id="cityChevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+                </div>
+
+                <!-- Custom Accessible City Dropdown Popup with Search -->
+                <div
+                  id="cityDropdown"
+                  class="hidden absolute left-0 right-0 top-full mt-1.5 z-50 bg-[#FFFDF9] border border-gold/40 rounded-xl shadow-xl overflow-hidden"
+                  style="box-shadow: 0 12px 28px -6px rgba(91,18,38,0.18), 0 6px 12px -4px rgba(91,18,38,0.1);"
+                  role="listbox"
+                >
+                  <!-- Search Input Header -->
+                  <div class="p-2 bg-[#FAF8F5] border-b border-gold/20">
+                    <div class="relative">
+                      <input
+                        id="citySearchInput"
+                        type="text"
+                        placeholder="Search city..."
+                        autocomplete="off"
+                        class="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-gold/30 rounded-lg text-wine placeholder-wine/40 focus:outline-none focus:border-wine/60"
+                      >
+                      <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-wine/40 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <!-- Scrollable Options List -->
+                  <div id="cityOptionList" class="max-h-[220px] overflow-y-auto divide-y divide-gold/15 py-1">
+                    <!-- Dynamic state-dependent city options rendered here -->
+                  </div>
+                </div>
+              </div>
               <div class="field relative" id="stateContainer">
                 <label for="state">State</label>
                 <div class="relative">
@@ -2772,10 +2830,24 @@ function setupCustomDropdown({
     }
   }, { passive: true });
 
+  function updateOptions(newOptions) {
+    options = Array.isArray(newOptions) ? [...newOptions] : [];
+    currentOptions = [...options];
+    highlightedIndex = -1;
+    if (searchInput) {
+      searchInput.value = '';
+    }
+    if (!dropdown.classList.contains('hidden')) {
+      renderOptions();
+      adjustPosition();
+    }
+  }
+
   return {
     open: openDropdown,
     close: closeDropdown,
-    select: selectOption
+    select: selectOption,
+    updateOptions
   };
 }
 
@@ -2831,6 +2903,92 @@ const skinColourDropdownCtrl = setupCustomDropdown({
   ]
 });
 
+// Comprehensive State/UT -> Cities mapping (All 28 Indian States + 8 Union Territories)
+const INDIAN_STATE_CITIES = {
+  // 28 Indian States
+  'Andhra Pradesh': ['Visakhapatnam', 'Vijayawada', 'Guntur', 'Nellore', 'Kurnool', 'Rajahmundry', 'Tirupati', 'Kakinada', 'Kadapa', 'Anantapur', 'Vizianagaram', 'Eluru', 'Ongole', 'Nandyal', 'Machilipatnam', 'Adoni', 'Tenali', 'Proddatur', 'Chittoor', 'Hindupur', 'Bhimavaram', 'Srikakulam'],
+  'Arunachal Pradesh': ['Itanagar', 'Naharlagun', 'Pasighat', 'Tawang', 'Ziro', 'Bomdila', 'Along (Aalo)', 'Tezu', 'Roing', 'Namsai', 'Daporijo', 'Changlang'],
+  'Assam': ['Guwahati', 'Silchar', 'Dibrugarh', 'Jorhat', 'Nagaon', 'Tinsukia', 'Tezpur', 'Bongaigaon', 'Dhubri', 'Diphu', 'North Lakhimpur', 'Karimganj', 'Sivasagar', 'Goalpara', 'Barpeta', 'Golaghat', 'Hojai'],
+  'Bihar': ['Patna', 'Gaya', 'Bhagalpur', 'Muzaffarpur', 'Purnia', 'Darbhanga', 'Bihar Sharif', 'Arrah', 'Begusarai', 'Katihar', 'Munger', 'Chhapra', 'Danapur', 'Bettiah', 'Saharsa', 'Sasaram', 'Hajipur', 'Dehri', 'Siwan', 'Motihari', 'Nawada', 'Kishanganj', 'Sitamarhi', 'Samastipur', 'Madhubani'],
+  'Chhattisgarh': ['Raipur', 'Bhilai', 'Durg', 'Bilaspur', 'Korba', 'Rajnandgaon', 'Raigarh', 'Jagdalpur', 'Ambikapur', 'Dhamtari', 'Chirmiri', 'Mahasamund', 'Kanker'],
+  'Goa': ['Panaji', 'Margao (Madgaon)', 'Vasco da Gama', 'Mapusa', 'Ponda', 'Bicholim', 'Curchorem', 'Canacona', 'Sanquelim', 'Valpoi', 'Calangute', 'Porvorim'],
+  'Gujarat': ['Ahmedabad', 'Surat', 'Vadodara', 'Rajkot', 'Bhavnagar', 'Jamnagar', 'Junagadh', 'Gandhinagar', 'Gandhidham', 'Anand', 'Navsari', 'Morbi', 'Nadiad', 'Surendranagar', 'Bharuch', 'Mehsana', 'Bhuj', 'Porbandar', 'Palanpur', 'Valsad', 'Vapi', 'Ankleshwar', 'Godhra', 'Patan', 'Dahod', 'Veraval'],
+  'Haryana': ['Gurugram', 'Faridabad', 'Panipat', 'Ambala', 'Yamunanagar', 'Rohtak', 'Hisar', 'Karnal', 'Sonipat', 'Panchkula', 'Bhiwani', 'Sirsa', 'Bahadurgarh', 'Jind', 'Thanesar (Kurukshetra)', 'Kaithal', 'Rewari', 'Palwal', 'Mewat (Nuh)'],
+  'Himachal Pradesh': ['Shimla', 'Dharamshala', 'Solan', 'Mandi', 'Palampur', 'Baddi', 'Nahan', 'Paonta Sahib', 'Sundernagar', 'Chamba', 'Una', 'Kullu', 'Hamirpur', 'Bilaspur', 'Kangra', 'Manali'],
+  'Jharkhand': ['Ranchi', 'Jamshedpur', 'Dhanbad', 'Bokaro Steel City', 'Deoghar', 'Phusro', 'Hazaribagh', 'Giridih', 'Ramgarh', 'Medininagar (Daltonganj)', 'Chirkunda', 'Chaibasa', 'Dumka', 'Sahibganj', 'Jhumri Telaiya'],
+  'Karnataka': ['Bengaluru', 'Mysuru', 'Hubballi-Dharwad', 'Mangaluru', 'Belagavi', 'Kalaburagi (Gulbarga)', 'Davanagere', 'Ballari', 'Vijayapura (Bijapur)', 'Shivamogga', 'Tumakuru', 'Raichur', 'Bidar', 'Udupi', 'Hospet', 'Gadag-Betageri', 'Hassan', 'Bhadravati', 'Chitradurga', 'Kolar', 'Mandya', 'Chikkamagaluru', 'Bagalkot', 'Bhatkal', 'Karwar'],
+  'Kerala': ['Thiruvananthapuram', 'Kochi', 'Kozhikode (Calicut)', 'Kollam', 'Thrissur', 'Kannur', 'Alappuzha', 'Kottayam', 'Palakkad', 'Malappuram', 'Manjeri', 'Thalassery', 'Kasaragod', 'Pathanamthitta', 'Idukki (Thodupuzha)', 'Tirur', 'Ponnani', 'Kayamkulam', 'Perinthalmanna', 'Changanassery', 'Neyyattinkara', 'Muvattupuzha'],
+  'Madhya Pradesh': ['Indore', 'Bhopal', 'Jabalpur', 'Gwalior', 'Ujjain', 'Sagar', 'Dewas', 'Satna', 'Ratlam', 'Rewa', 'Murwara (Katni)', 'Singrauli', 'Burhanpur', 'Khandwa', 'Bhind', 'Chhindwara', 'Guna', 'Shivpuri', 'Vidisha', 'Chhatarpur', 'Damoh', 'Mandsaur', 'Khargone', 'Neemuch', 'Hoshangabad (Narmadapuram)', 'Sehore'],
+  'Maharashtra': ['Mumbai', 'Navi Mumbai', 'Thane', 'Mira-Bhayandar / Mira Road', 'Vasai-Virar', 'Kalyan-Dombivli', 'Panvel', 'Bhiwandi', 'Ulhasnagar', 'Ambernath', 'Badlapur', 'Palghar', 'Boisar', 'Alibag', 'Pune', 'Pimpri-Chinchwad', 'Nagpur', 'Nashik', 'Aurangabad (Chhatrapati Sambhajinagar)', 'Solapur', 'Kolhapur', 'Ratnagiri', 'Chiplun', 'Khed', 'Sindhudurg', 'Malvan', 'Sangli', 'Miraj', 'Satara', 'Karad', 'Jalgaon', 'Bhusawal', 'Akola', 'Amravati', 'Nanded', 'Latur', 'Ahmednagar', 'Shirdi', 'Dhule', 'Malegaon', 'Parbhani', 'Jalna', 'Beed', 'Osmanabad (Dharashiv)', 'Chandrapur', 'Yavatmal', 'Wardha', 'Gondia', 'Bhandara', 'Buldhana', 'Washim', 'Hingoli', 'Nandurbar', 'Baramati', 'Lonavala', 'Ichalkaranji'],
+  'Manipur': ['Imphal', 'Thoubal', 'Bishnupur', 'Churachandpur', 'Kakching', 'Ukhrul', 'Senapati', 'Tamenglong', 'Moreh', 'Jiribam'],
+  'Meghalaya': ['Shillong', 'Tura', 'Jowai', 'Nongstoin', 'Williamnagar', 'Nongpoh', 'Baghmara', 'Resubelpara'],
+  'Mizoram': ['Aizawl', 'Lunglei', 'Champhai', 'Serchhip', 'Kolasib', 'Saiha (Siaha)', 'Lawngtlai', 'Mamit'],
+  'Nagaland': ['Kohima', 'Dimapur', 'Mokokchung', 'Tuensang', 'Wokha', 'Zunheboto', 'Mon', 'Phek', 'Kiphire', 'Chumoukedima'],
+  'Odisha': ['Bhubaneswar', 'Cuttack', 'Rourkela', 'Berhampur (Brahmapur)', 'Sambalpur', 'Puri', 'Balasore', 'Bhadrak', 'Baripada', 'Jharsuguda', 'Jeypore', 'Bargarh', 'Rayagada', 'Bhawanipatna', 'Angul', 'Dhenkanal', 'Kendrapara'],
+  'Punjab': ['Ludhiana', 'Amritsar', 'Jalandhar', 'Patiala', 'Bathinda', 'Mohali (SAS Nagar)', 'Hoshiarpur', 'Batala', 'Pathankot', 'Moga', 'Abohar', 'Malerkotla', 'Khanna', 'Phagwara', 'Muktsar', 'Barnala', 'Firozpur', 'Kapurthala', 'Sangrur', 'Zirakpur'],
+  'Rajasthan': ['Jaipur', 'Jodhpur', 'Kota', 'Bikaner', 'Ajmer', 'Udaipur', 'Bhilwara', 'Alwar', 'Bharatpur', 'Sikar', 'Pali', 'Sri Ganganagar', 'Tonk', 'Kishangarh', 'Beawar', 'Hanumangarh', 'Churu', 'Jhunjhunu', 'Barmer', 'Jaisalmer', 'Banswara', 'Chittorgarh', 'Nagaur', 'Sawai Madhopur', 'Dholpur'],
+  'Sikkim': ['Gangtok', 'Namchi', 'Gyalshing (Geyzing)', 'Mangan', 'Rangpo', 'Singtam', 'Jorethang', 'Pakyong', 'Soreng'],
+  'Tamil Nadu': ['Chennai', 'Coimbatore', 'Madurai', 'Tiruchirappalli', 'Salem', 'Tirunelveli', 'Tiruppur', 'Erode', 'Vellore', 'Thoothukudi', 'Dindigul', 'Thanjavur', 'Ranipet', 'Nagercoil', 'Kanchipuram', 'Karur', 'Hosur', 'Cuddalore', 'Kumbakonam', 'Tiruvannamalai', 'Ambur', 'Vaniyambadi', 'Sivakasi', 'Ooty (Udhagamandalam)'],
+  'Telangana': ['Hyderabad', 'Warangal', 'Nizamabad', 'Khammam', 'Karimnagar', 'Ramagundam', 'Mahbubnagar', 'Nalgonda', 'Adilabad', 'Suryapet', 'Miryalaguda', 'Siddipet', 'Jagtial', 'Mancherial', 'Zaheerabad', 'Kamareddy', 'Kothagudem'],
+  'Tripura': ['Agartala', 'Dharmanagar', 'Udaipur (Gomati)', 'Kailashahar', 'Belonia', 'Khowai', 'Ambassa', 'Teliamura', 'Sonamura', 'Bishalgarh'],
+  'Uttar Pradesh': ['Lucknow', 'Kanpur', 'Ghaziabad', 'Agra', 'Meerut', 'Varanasi', 'Prayagraj', 'Bareilly', 'Aligarh', 'Moradabad', 'Saharanpur', 'Gorakhpur', 'Noida', 'Greater Noida', 'Firozabad', 'Jhansi', 'Muzaffarnagar', 'Mathura', 'Shahjahanpur', 'Rampur', 'Ayodhya (Faizabad)', 'Deoband', 'Azamgarh', 'Jaunpur', 'Mau', 'Basti', 'Mirzapur', 'Etawah', 'Hapur', 'Bulandshahr', 'Amroha', 'Budaun', 'Bahraich', 'Sultanpur', 'Sitapur', 'Barabanki', 'Unnao'],
+  'Uttarakhand': ['Dehradun', 'Haridwar', 'Roorkee', 'Haldwani', 'Rudrapur', 'Kashipur', 'Rishikesh', 'Nainital', 'Pithoragarh', 'Almora', 'Pauri', 'Kotdwar', 'Tehri', 'Srinagar (Garhwal)', 'Manglaur', 'Khatima'],
+  'West Bengal': ['Kolkata', 'Howrah', 'Asansol', 'Siliguri', 'Durgapur', 'Bardhaman (Burdwan)', 'Malda', 'Baharampur', 'Kharagpur', 'Haldia', 'Raiganj', 'Krishnanagar', 'Nabadwip', 'Medinipur', 'Jalpaiguri', 'Balurghat', 'Bankura', 'Darjeeling', 'Serampore', 'Chandannagar', 'Barasat', 'Kalyani', 'Murshidabad'],
+  // 8 Union Territories
+  'Andaman and Nicobar Islands': ['Sri Vijaya Puram (Port Blair)', 'Diglipur', 'Rangat', 'Mayabunder', 'Bamboo Flat', 'Garacharma', 'Car Nicobar', 'Campbell Bay', 'Hut Bay'],
+  'Chandigarh': ['Chandigarh', 'Manimajra', 'Daria', 'Behlana', 'Maloya', 'Mauli Jagran'],
+  'Dadra and Nagar Haveli and Daman and Diu': ['Silvassa', 'Daman', 'Diu', 'Amli', 'Naroli', 'Khanvel', 'Nani Daman', 'Moti Daman'],
+  'Delhi (NCT)': ['New Delhi', 'Central Delhi', 'North Delhi', 'South Delhi', 'East Delhi', 'West Delhi', 'North East Delhi', 'North West Delhi', 'South East Delhi', 'South West Delhi', 'Shahdara', 'Dwarka', 'Rohini', 'Pitampura', 'Janakpuri', 'Karol Bagh', 'Okhla', 'Jamia Nagar', 'Nizamuddin', 'Old Delhi'],
+  'Jammu and Kashmir': ['Srinagar', 'Jammu', 'Anantnag', 'Baramulla', 'Sopore', 'Kathua', 'Udhampur', 'Pulwama', 'Kupwara', 'Budgam', 'Shopian', 'Kulgam', 'Ganderbal', 'Bandipora', 'Rajouri', 'Poonch', 'Doda', 'Kishtwar', 'Samba', 'Reasi'],
+  'Ladakh': ['Leh', 'Kargil', 'Nubra (Diskit)', 'Dras', 'Padum (Zanskar)', 'Sankoo', 'Nyoma', 'Khaltse'],
+  'Lakshadweep': ['Kavaratti', 'Agatti', 'Amini', 'Andrott', 'Kalpeni', 'Kadmat', 'Kiltan', 'Chetlat', 'Bitra', 'Minicoy'],
+  'Puducherry': ['Puducherry (Pondicherry)', 'Karaikal', 'Mahe', 'Yanam', 'Oulgaret', 'Ariyankuppam', 'Villianur']
+};
+
+function getCityOptionsForState(selectedState) {
+  const stateKey = (selectedState || '').trim();
+  const effectiveState = (stateKey && INDIAN_STATE_CITIES[stateKey]) ? stateKey : 'Maharashtra';
+  const cities = INDIAN_STATE_CITIES[effectiveState] || [];
+  const defaultLabel = stateKey
+    ? `— Select city in ${effectiveState} —`
+    : '— Select city (Maharashtra default) —';
+  return [
+    { value: '', label: defaultLabel },
+    ...cities.map(cityName => ({ value: cityName, label: cityName, sub: effectiveState }))
+  ];
+}
+
+// Initialize City Dropdown (Searchable & State-Dependent; defaults to Maharashtra when State is blank)
+const cityDropdownCtrl = setupCustomDropdown({
+  containerId: 'cityContainer',
+  inputId: 'city',
+  toggleBtnId: 'cityToggleBtn',
+  chevronId: 'cityChevron',
+  dropdownId: 'cityDropdown',
+  optionListId: 'cityOptionList',
+  searchInputId: 'citySearchInput',
+  options: getCityOptionsForState('')
+});
+
+function syncCityDropdownForState(selectedState) {
+  const stateKey = (selectedState || '').trim();
+  const effectiveState = (stateKey && INDIAN_STATE_CITIES[stateKey]) ? stateKey : 'Maharashtra';
+  const validCities = INDIAN_STATE_CITIES[effectiveState] || [];
+  const cityInput = document.getElementById('city');
+  if (cityInput) {
+    const currentCity = (cityInput.value || '').trim();
+    if (currentCity && !validCities.some(c => c.toLowerCase() === currentCity.toLowerCase())) {
+      cityInput.value = '';
+      cityInput.style.borderColor = '';
+      cityInput.dispatchEvent(new Event('input', { bubbles: true }));
+      cityInput.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+  if (cityDropdownCtrl && typeof cityDropdownCtrl.updateOptions === 'function') {
+    cityDropdownCtrl.updateOptions(getCityOptionsForState(stateKey));
+  }
+}
+
 // Initialize State Dropdown (Searchable Indian States and Union Territories)
 const stateDropdownCtrl = setupCustomDropdown({
   containerId: 'stateContainer',
@@ -2840,6 +2998,7 @@ const stateDropdownCtrl = setupCustomDropdown({
   dropdownId: 'stateDropdown',
   optionListId: 'stateOptionList',
   searchInputId: 'stateSearchInput',
+  onSelect: (selectedState) => syncCityDropdownForState(selectedState),
   options: [
     { value: '', label: '— Select state (optional) —' },
     // 28 Indian States
@@ -3042,6 +3201,7 @@ function setupDobCalendar() {
     if (typeof maslakDropdownCtrl?.close === 'function') maslakDropdownCtrl.close();
     if (typeof skinColourDropdownCtrl?.close === 'function') skinColourDropdownCtrl.close();
     if (typeof stateDropdownCtrl?.close === 'function') stateDropdownCtrl.close();
+    if (typeof cityDropdownCtrl?.close === 'function') cityDropdownCtrl.close();
 
     const parsed = parseInputDate(input.value);
     if (parsed) {
@@ -3794,6 +3954,10 @@ document.getElementById('newEntry').addEventListener('click', () => {
   if (typeof stateDropdownCtrl?.close === 'function') {
     stateDropdownCtrl.close();
   }
+  if (typeof cityDropdownCtrl?.close === 'function') {
+    cityDropdownCtrl.close();
+  }
+  syncCityDropdownForState('');
   if (typeof dobCalendarCtrl?.close === 'function') {
     dobCalendarCtrl.close();
   }

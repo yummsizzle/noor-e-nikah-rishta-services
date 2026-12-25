@@ -41,6 +41,7 @@ function convertFromDb(row) {
         profileId: row.profile_id,
         photoUrl: row.photo_url,
         status: row.status,
+        isPaid99: Boolean(row.is_paid_99 === true),
         notes: row.notes || [],
         followUpDate: row.follow_up_date,
         followUpNote: row.follow_up_note,
@@ -91,9 +92,14 @@ window.selectedProfileIds = selectedProfileIds;
 let shareModalState = {
     type: 'single',
     profiles: [],
-    includeContact: false
+    includeContact: false,
+    queue: [],
+    existingShares: [],
+    recipientSearch: '',
+    sharesLoaded: false
 };
 window.shareModalState = shareModalState;
+window._sessionProfileShareLogs = window._sessionProfileShareLogs || {};
 let activeFilters = {};
 let activeProfileIndex = null;
 let isEditMode = false;
@@ -238,8 +244,10 @@ async function loadData() {
 
         injectFilterUI();
         populateFilters();
-        updateSidebarBadges();
         updateExportViewCounts();
+        await fetchAllProfileShares();
+        await fetchAllConfirmedPairsForAdmin();
+        updateSidebarBadges();
 
         console.log(`[ADMIN DEBUG] currentView: ${currentView}`);
         if (currentView === 'dashboard') {
@@ -247,6 +255,12 @@ async function loadData() {
             initDashboard();
         } else if (currentView === 'export') {
             initExportView();
+        } else if (currentView === 'followups') {
+            refreshFollowUpsView();
+        } else if (currentView === 'paid99') {
+            renderPaid99View();
+        } else if (currentView === 'nikah-done') {
+            refreshNikahDoneView();
         } else {
             renderListView();
         }
@@ -342,7 +356,7 @@ function getStoredOrHashView() {
     try {
         const hash = window.location.hash ? window.location.hash.replace('#', '').trim() : '';
         const stored = sessionStorage.getItem('noor_admin_active_view');
-        const validViews = ['dashboard', 'all', 'pending', 'reviewed', 'shortlisted', 'followup', 'contacted', 'closed', 'cancelled', 'notes', 'pairs', 'matching', 'export', 'settings', 'help'];
+        const validViews = ['dashboard', 'all', 'pending', 'reviewed', 'shortlisted', 'followup', 'followups', 'contacted', 'closed', 'cancelled', 'notes', 'paid99', 'nikah-done', 'pairs', 'matching', 'export', 'settings', 'help'];
         if (hash && validViews.includes(hash)) return hash;
         if (stored && validViews.includes(stored)) return stored;
     } catch(e) {}
@@ -776,6 +790,35 @@ function updateSidebarBadges() {
             badge.style.display = counts[target] > 0 ? 'inline-block' : 'none';
         }
     });
+
+    const paid99Count = profiles.filter(p => p && p.isPaid99 === true).length;
+    const paid99Badge = document.getElementById('navPaid99Badge');
+    if (paid99Badge) {
+        paid99Badge.innerText = paid99Count;
+        paid99Badge.classList.toggle('hidden', paid99Count <= 0);
+    }
+
+    const nikahPairs = (Array.isArray(window.allConfirmedPairs) ? window.allConfirmedPairs : []).filter(
+        pair => String(pair.status || '').trim().toLowerCase() === 'nikah done'
+    );
+    const nikahPairedIds = new Set();
+    nikahPairs.forEach(pair => {
+        const bId = String(pair.bride_profile_id || (pair.bride && pair.bride.profile_id) || '').trim();
+        const gId = String(pair.groom_profile_id || (pair.groom && pair.groom.profile_id) || '').trim();
+        if (bId) nikahPairedIds.add(bId);
+        if (gId) nikahPairedIds.add(gId);
+    });
+    const standaloneNikahCount = profiles.filter(p => {
+        const st = String(p.status || '').trim().toLowerCase();
+        const pid = String(p.profileId || p.profile_id || '').trim();
+        return st === 'nikah done' && !nikahPairedIds.has(pid);
+    }).length;
+    const totalNikahBadge = nikahPairs.length + standaloneNikahCount;
+    const nikahBadge = document.getElementById('navNikahDoneBadge');
+    if (nikahBadge) {
+        nikahBadge.innerText = totalNikahBadge;
+        nikahBadge.classList.toggle('hidden', totalNikahBadge <= 0);
+    }
 }
 
 document.querySelectorAll('.nav-link').forEach(l => {
@@ -959,6 +1002,9 @@ function navigate(view, updateHash = true) {
         if (view === 'pairs' && typeof initPairsView === 'function') initPairsView();
         if (view === 'shortlisted' && typeof initShortlistedPairsView === 'function') initShortlistedPairsView();
         if (view === 'followup' && typeof initFollowupPairsView === 'function') initFollowupPairsView();
+        if (view === 'followups' && typeof refreshFollowUpsView === 'function') refreshFollowUpsView();
+        if (view === 'paid99' && typeof renderPaid99View === 'function') renderPaid99View();
+        if (view === 'nikah-done' && typeof refreshNikahDoneView === 'function') refreshNikahDoneView();
         if (view === 'export' && typeof initExportView === 'function') initExportView();
     }
 }
@@ -1305,9 +1351,15 @@ window.matchesMasterSearch = matchesMasterSearch;
 function getDashboardRecentProfiles() {
     let list = [...profiles];
 
-    // 1. Advanced Filters (Status, Gender, City, Surname, Maslak, Age range, Reg dates)
+    // 1. Advanced Filters (Status, Payment, Gender, City, Surname, Maslak, Age range, Reg dates)
     if (activeFilters.status && activeFilters.status !== 'All') {
-        list = list.filter(p => p.status === activeFilters.status);
+        const targetStatus = String(activeFilters.status).trim().toLowerCase();
+        list = list.filter(p => String(p.status || '').trim().toLowerCase() === targetStatus);
+    }
+    if (activeFilters.payment === 'paid') {
+        list = list.filter(p => p && p.isPaid99 === true);
+    } else if (activeFilters.payment === 'unpaid') {
+        list = list.filter(p => !p || p.isPaid99 !== true);
     }
     if (activeFilters.gender && activeFilters.gender !== 'All') {
         list = list.filter(p => p.Gender === activeFilters.gender);
@@ -1351,11 +1403,37 @@ function getDashboardRecentProfiles() {
     return isFiltered ? list : list.slice(0, 10);
 }
 
+function getActiveFilterEntries() {
+    return Object.entries(activeFilters || {}).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '' && v !== 'All');
+}
+
+function formatActiveFilterChip(key, val) {
+    const labelMap = {
+        gender: 'Gender',
+        status: 'Status',
+        payment: 'Payment',
+        city: 'City',
+        surname: 'Biradari',
+        maslak: 'Maslak',
+        minAge: 'Min Age',
+        maxAge: 'Max Age',
+        regFrom: 'Reg From',
+        regTo: 'Reg To'
+    };
+    const label = labelMap[key] || key;
+    let displayVal = String(val);
+    if (key === 'payment') {
+        displayVal = val === 'paid' ? 'Paid ₹99' : (val === 'unpaid' ? 'Unpaid' : val);
+    }
+    return { label, displayVal };
+}
+
 function renderDashboardRecent() {
     const dashData = getDashboardRecentProfiles();
     const searchInput = document.getElementById('dashSearchInput');
     const query = searchInput ? searchInput.value.trim() : '';
-    const hasFilter = Object.values(activeFilters).some(v => v && v !== 'All');
+    const activeEntries = getActiveFilterEntries();
+    const hasFilter = activeEntries.length > 0;
     const isFiltered = query.length > 0 || hasFilter;
 
     // Search clear button visibility
@@ -1365,11 +1443,12 @@ function renderDashboardRecent() {
         else clearBtn.classList.add('hidden');
     }
 
-    // Filter active indicator dot on Dashboard Filter Button
+    // Filter active count badge on Dashboard Filter Button
     const filterDot = document.getElementById('dashActiveFilterDot');
     if (filterDot) {
-        if (hasFilter) filterDot.classList.remove('hidden');
-        else filterDot.classList.add('hidden');
+        filterDot.textContent = String(activeEntries.length);
+        filterDot.classList.toggle('hidden', !hasFilter);
+        filterDot.classList.toggle('inline-flex', hasFilter);
     }
 
     // Results count badge
@@ -1388,12 +1467,10 @@ function renderDashboardRecent() {
     if (banner) {
         if (hasFilter) {
             let pillsHtml = '<span class="text-wine/60 font-medium mr-1">Active Filters:</span>';
-            for (let k in activeFilters) {
-                const v = activeFilters[k];
-                if (v && v !== 'All') {
-                    pillsHtml += `<span class="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-gold/30 rounded-lg text-wine font-medium"><span>${k}: <b>${v}</b></span><button onclick="removeDashboardFilter('${k}')" class="text-wine/40 hover:text-wine ml-0.5" title="Remove filter">✕</button></span>`;
-                }
-            }
+            activeEntries.forEach(([k, v]) => {
+                const { label, displayVal } = formatActiveFilterChip(k, v);
+                pillsHtml += `<span class="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-gold/30 rounded-lg text-wine font-medium"><span>${escapeHtml(label)}: <b>${escapeHtml(displayVal)}</b></span><button onclick="removeDashboardFilter('${escapeHtml(k)}')" class="text-wine/40 hover:text-wine ml-0.5" title="Remove filter">✕</button></span>`;
+            });
             pillsHtml += `<button onclick="clearFilters()" class="text-wine font-bold underline ml-2 hover:opacity-80">Clear All</button>`;
             banner.innerHTML = pillsHtml;
             banner.classList.remove('hidden');
@@ -1504,6 +1581,7 @@ function removeDashboardFilter(key) {
         const inputMap = {
             gender: 'fltGender',
             status: 'fltStatus',
+            payment: 'fltPaid99',
             city: 'fltCity',
             minAge: 'fltMinAge',
             maxAge: 'fltMaxAge',
@@ -1520,6 +1598,10 @@ function removeDashboardFilter(key) {
                 else el.value = '';
             }
         }
+        if (key === 'status') {
+            const qEl = document.getElementById('quickListStatusFilter');
+            if (qEl) qEl.value = 'All';
+        }
         applyFilters();
     }
 }
@@ -1532,43 +1614,70 @@ function injectFilterUI() {
     filterContainer.innerHTML = `
         <div class="space-y-4 text-sm pb-10">
             <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Gender</label>
-            <select id="fltGender" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"><option value="All">All</option><option value="Male">Male</option><option value="Female">Female</option></select></div>
+            <select id="fltGender" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"><option value="All">All</option><option value="Male">Male</option><option value="Female">Female</option></select></div>
             
             <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Status</label>
-            <select id="fltStatus" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"><option value="All">All</option><option value="New">New</option><option value="Reviewed">Reviewed</option><option value="Shortlisted">Shortlisted</option><option value="Contacted">Contacted</option><option value="Follow Up">Follow Up</option><option value="Closed">Closed</option></select></div>
+            <select id="fltStatus" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"><option value="All">All</option><option value="New">New</option><option value="Reviewed">Reviewed</option><option value="Shortlisted">Shortlisted</option><option value="Contacted">Contacted</option><option value="Follow Up">Follow Up</option><option value="Closed">Closed</option><option value="Nikah Done">Nikah Done</option></select></div>
+
+            <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Payment (Paid ₹99)</label>
+            <select id="fltPaid99" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"><option value="All">All</option><option value="paid">Paid ₹99</option><option value="unpaid">Unpaid</option></select></div>
             
             <div class="grid grid-cols-2 gap-4">
                 <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Min Age</label>
-                <input type="number" id="fltMinAge" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]" placeholder="Min"></div>
+                <input type="number" id="fltMinAge" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]" placeholder="Min"></div>
                 <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Max Age</label>
-                <input type="number" id="fltMaxAge" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]" placeholder="Max"></div>
+                <input type="number" id="fltMaxAge" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]" placeholder="Max"></div>
             </div>
             
             <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">City</label>
-            <select id="fltCity" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></select></div>
+            <select id="fltCity" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></select></div>
             
             <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Surname / Biradari</label>
-            <select id="fltSurname" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></select></div>
+            <select id="fltSurname" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></select></div>
             
             <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Maslak</label>
-            <select id="fltMaslak" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></select></div>
+            <select id="fltMaslak" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></select></div>
             
             <div class="grid grid-cols-2 gap-4">
                 <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Reg Date (From)</label>
-                <input type="date" id="fltRegFrom" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></div>
+                <input type="date" id="fltRegFrom" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></div>
                 <div><label class="text-[10px] uppercase font-bold text-wine/50 block mb-1">Reg Date (To)</label>
-                <input type="date" id="fltRegTo" class="w-full p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></div>
+                <input type="date" id="fltRegTo" class="w-full min-h-[44px] p-3 md:p-2 border rounded-xl md:rounded border-gold/30 text-[16px] md:text-sm bg-[#FAF8F5]"></div>
             </div>
         </div>
         <div class="sticky bottom-0 bg-white pt-4 pb-2 border-t mt-4 flex gap-3">
-            <button onclick="clearFilters()" class="flex-1 py-3 border border-gold/30 text-wine rounded-xl text-[14px] font-bold uppercase tracking-wider bg-[#FAF8F5]">Clear</button>
-            <button onclick="applyFilters()" class="flex-1 py-3 bg-wine text-white rounded-xl text-[14px] font-bold uppercase tracking-wider shadow-md">Apply</button>
+            <button onclick="clearFilters()" class="flex-1 min-h-[44px] py-3 border border-gold/30 text-wine rounded-xl text-[14px] font-bold uppercase tracking-wider bg-[#FAF8F5]">Clear</button>
+            <button onclick="applyFilters()" class="flex-1 min-h-[44px] py-3 bg-wine text-white rounded-xl text-[14px] font-bold uppercase tracking-wider shadow-md">Apply</button>
         </div>
     `;
     
     // Remove the old static buttons from HTML since we made them sticky inside the scroll area
     const oldBtns = document.querySelector('#filterModal > div > div.p-4.border-t');
     if(oldBtns) oldBtns.remove();
+}
+
+function syncFilterModalInputsFromState() {
+    const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const target = v !== undefined && v !== null ? String(v) : (el.tagName === 'SELECT' ? 'All' : '');
+        if (el.tagName === 'SELECT') {
+            const hasOpt = Array.from(el.options).some(o => o.value === target);
+            el.value = hasOpt ? target : 'All';
+        } else {
+            el.value = target;
+        }
+    };
+    setVal('fltGender', activeFilters.gender || 'All');
+    setVal('fltStatus', activeFilters.status || 'All');
+    setVal('fltPaid99', activeFilters.payment || 'All');
+    setVal('fltCity', activeFilters.city || 'All');
+    setVal('fltSurname', activeFilters.surname || 'All');
+    setVal('fltMaslak', activeFilters.maslak || 'All');
+    setVal('fltMinAge', activeFilters.minAge || '');
+    setVal('fltMaxAge', activeFilters.maxAge || '');
+    setVal('fltRegFrom', activeFilters.regFrom || '');
+    setVal('fltRegTo', activeFilters.regTo || '');
 }
 
 function populateFilters() {
@@ -1579,15 +1688,17 @@ function populateFilters() {
     const surnameEl = document.getElementById('fltSurname');
     const maslakEl = document.getElementById('fltMaslak');
 
-    if (cityEl) cityEl.innerHTML = '<option value="All">All</option>' + getOptions('City').map(c=>`<option value="${c}">${c}</option>`).join('');
-    if (surnameEl) surnameEl.innerHTML = '<option value="All">All</option>' + getOptions('Surname / Biradari').map(c=>`<option value="${c}">${c}</option>`).join('');
-    if (maslakEl) maslakEl.innerHTML = '<option value="All">All</option>' + maslakOptions.map(c=>`<option value="${c}">${c}</option>`).join('');
+    if (cityEl) cityEl.innerHTML = '<option value="All">All</option>' + getOptions('City').map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    if (surnameEl) surnameEl.innerHTML = '<option value="All">All</option>' + getOptions('Surname / Biradari').map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    if (maslakEl) maslakEl.innerHTML = '<option value="All">All</option>' + maslakOptions.map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    syncFilterModalInputsFromState();
 }
 
 function applyFilters() {
     activeFilters = {
         gender: document.getElementById('fltGender') ? document.getElementById('fltGender').value : 'All',
         status: document.getElementById('fltStatus') ? document.getElementById('fltStatus').value : 'All',
+        payment: document.getElementById('fltPaid99') ? document.getElementById('fltPaid99').value : 'All',
         city: document.getElementById('fltCity') ? document.getElementById('fltCity').value : 'All',
         minAge: document.getElementById('fltMinAge') ? document.getElementById('fltMinAge').value : '',
         maxAge: document.getElementById('fltMaxAge') ? document.getElementById('fltMaxAge').value : '',
@@ -1610,6 +1721,7 @@ function clearFilters() {
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     setVal('fltGender', 'All');
     setVal('fltStatus', 'All');
+    setVal('fltPaid99', 'All');
     setVal('quickListStatusFilter', 'All');
     setVal('fltCity', 'All');
     setVal('fltMinAge', '');
@@ -1665,20 +1777,30 @@ if (listSearchInputEl) {
 
 // View Helpers
 function getStatusBadge(p) {
-    if(p.status === 'New') return `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-green-100 text-green-800 border border-green-200">New</span>`;
-    if(p.status === 'Reviewed') return `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-800 border border-teal-200">Reviewed</span>`;
-    if(p.status === 'Shortlisted') return `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-yellow-100 text-yellow-800 border border-yellow-200">Shortlisted</span>`;
-    if(p.status === 'Follow Up') {
-        if(!p.followUpDate) return `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-200">Follow Up</span>`;
-        let d = new Date(p.followUpDate).setHours(0,0,0,0);
-        let t = new Date().setHours(0,0,0,0);
-        let fuState = d < t ? 'bg-red-50 text-red-800 border-red-200' : (d === t ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-green-50 text-green-800 border-green-200');
-        let fuLabel = d < t ? 'Overdue' : (d === t ? 'Due Today' : 'Upcoming');
-        return `<div class="text-right"><span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border ${fuState}">${fuLabel}</span><br><span class="text-[10px] text-wine/60 mt-1 block font-medium">${p.followUpDate}</span></div>`;
+    let statusHtml = '';
+    const stNorm = String(p.status || '').trim().toLowerCase();
+    if(p.status === 'New') statusHtml = `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-green-100 text-green-800 border border-green-200">New</span>`;
+    else if(p.status === 'Reviewed') statusHtml = `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-800 border border-teal-200">Reviewed</span>`;
+    else if(p.status === 'Shortlisted') statusHtml = `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-yellow-100 text-yellow-800 border border-yellow-200">Shortlisted</span>`;
+    else if(p.status === 'Follow Up') {
+        if(!p.followUpDate) statusHtml = `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-200">Follow Up</span>`;
+        else {
+            let d = new Date(p.followUpDate).setHours(0,0,0,0);
+            let t = new Date().setHours(0,0,0,0);
+            let fuState = d < t ? 'bg-red-50 text-red-800 border-red-200' : (d === t ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-green-50 text-green-800 border-green-200');
+            let fuLabel = d < t ? 'Overdue' : (d === t ? 'Due Today' : 'Upcoming');
+            statusHtml = `<div class="text-right"><span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border ${fuState}">${fuLabel}</span><br><span class="text-[10px] text-wine/60 mt-1 block font-medium">${p.followUpDate}</span></div>`;
+        }
     }
-    if(p.status === 'Contacted') return `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">Contacted</span>`;
-    if(p.status === 'Closed') return `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-500 border border-gray-200">Closed</span>`;
-    return `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-800 border border-gray-200">${p.status}</span>`;
+    else if(p.status === 'Contacted') statusHtml = `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">Contacted</span>`;
+    else if(p.status === 'Closed') statusHtml = `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-500 border border-gray-200">Closed</span>`;
+    else if(stNorm === 'nikah done') statusHtml = `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300">Nikah Done 💍</span>`;
+    else statusHtml = `<span class="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-800 border border-gray-200">${p.status}</span>`;
+
+    if (p && p.isPaid99 === true) {
+        return `<div class="inline-flex flex-wrap items-center justify-end gap-1">${statusHtml}<span class="px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-emerald-50 text-emerald-800 border border-emerald-300 whitespace-nowrap">Paid ₹99</span></div>`;
+    }
+    return statusHtml;
 }
 
 // Data Filter & Helper Engine
@@ -1697,7 +1819,15 @@ function getFilteredProfiles() {
 
     // Advanced Filters
     if (activeFilters.gender && activeFilters.gender !== 'All') filtered = filtered.filter(p => p.Gender === activeFilters.gender);
-    if (activeFilters.status && activeFilters.status !== 'All') filtered = filtered.filter(p => p.status === activeFilters.status);
+    if (activeFilters.status && activeFilters.status !== 'All') {
+        const targetStatus = String(activeFilters.status).trim().toLowerCase();
+        filtered = filtered.filter(p => String(p.status || '').trim().toLowerCase() === targetStatus);
+    }
+    if (activeFilters.payment === 'paid') {
+        filtered = filtered.filter(p => p && p.isPaid99 === true);
+    } else if (activeFilters.payment === 'unpaid') {
+        filtered = filtered.filter(p => !p || p.isPaid99 !== true);
+    }
     if (activeFilters.city && activeFilters.city !== 'All') filtered = filtered.filter(p => p.City === activeFilters.city);
     if (activeFilters.surname && activeFilters.surname !== 'All') filtered = filtered.filter(p => p['Surname / Biradari'] === activeFilters.surname);
     if (activeFilters.maslak && activeFilters.maslak !== 'All') filtered = filtered.filter(p => (p['Maslak'] === activeFilters.maslak || p['Maslak / Religious Background'] === activeFilters.maslak));
@@ -2365,82 +2495,1293 @@ function sanitizeWhatsAppUrlText(text) {
         .trim();
 }
 
+function scrubEmailsFromText(val) {
+    if (val === undefined || val === null) return '';
+    return String(val)
+        // Remove full email addresses (e.g. user@gmail.com, name.tag@domain.co.in, mailto:a@b.com)
+        .replace(/(?:mailto:)?[^\s@<>(),;:"']+@[^\s@<>(),;:"']+\.[^\s@<>(),;:"']+/gi, '')
+        // Remove standalone @gmail / webmail domain mentions (e.g. @gmail, @yahoo.com)
+        .replace(/@[a-z0-9-]*(?:gmail|yahoo|outlook|hotmail|icloud|protonmail|rediffmail|ymail|msn|live)(?:\.[a-z0-9-]+)*/gi, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/^[ \t]+|[ \t]+$/gm, '')
+        .trim();
+}
+
 function formatSingleProfileWhatsApp(p, includeContact = false) {
     if (!p) return '';
+    const privacyOn = !includeContact;
+    const cleanField = (v) => {
+        if (v === undefined || v === null) return '';
+        const str = String(v).trim();
+        return privacyOn ? scrubEmailsFromText(str) : str;
+    };
+
     let msg = `★ *NOOR-E-NIKAH MATRIMONIAL PROFILE* ★\n\n`;
     msg += `Profile ID: ${p.profileId || '—'}\n`;
-    msg += `Name: ${p['Full Name'] || '—'}\n`;
-    msg += `Registering For: ${p['Registering For'] || '—'}\n`;
-    msg += `Gender / Age: ${p.Gender || '—'} • ${p.Age ? p.Age + ' yrs' : '—'}\n`;
-    msg += `Marital Status: ${p['Marital Status'] || '—'}\n`;
-    msg += `Height: ${p.Height || '—'}\n`;
-    if (p['Skin Colour']) msg += `Skin Colour: ${p['Skin Colour']}\n`;
+    msg += `Name: ${cleanField(p['Full Name']) || '—'}\n`;
+    msg += `Registering For: ${cleanField(p['Registering For']) || '—'}\n`;
+    msg += `Gender / Age: ${cleanField(p.Gender) || '—'} • ${p.Age ? p.Age + ' yrs' : '—'}\n`;
+    msg += `Marital Status: ${cleanField(p['Marital Status']) || '—'}\n`;
+    msg += `Height: ${cleanField(p.Height) || '—'}\n`;
+    const skinVal = cleanField(p['Skin Colour']);
+    if (skinVal) msg += `Skin Colour: ${skinVal}\n`;
     msg += `\n`;
 
     msg += `*EDUCATION & PROFESSION*\n`;
-    msg += `Education: ${p.Education || '—'}\n`;
-    msg += `Occupation: ${p.Occupation || '—'}\n`;
+    msg += `Education: ${cleanField(p.Education) || '—'}\n`;
+    msg += `Occupation: ${cleanField(p.Occupation) || '—'}\n`;
     if (p['Salary'] || p['Salary (₹)']) {
         msg += `Salary: ${formatSalary(p['Salary'] || p['Salary (₹)'])} / month\n`;
     }
-    msg += `City: ${p.City || '—'}\n`;
-    if (p.State) {
-        msg += `State: ${p.State}\n`;
+    msg += `City: ${cleanField(p.City) || '—'}\n`;
+    const stateVal = cleanField(p.State);
+    if (stateVal) {
+        msg += `State: ${stateVal}\n`;
     }
-    msg += `Mother Tongue: ${p['Mother Tongue'] || '—'}\n`;
-    if (p['Languages Known']) msg += `Languages: ${p['Languages Known']}\n`;
+    msg += `Mother Tongue: ${cleanField(p['Mother Tongue']) || '—'}\n`;
+    const langVal = cleanField(p['Languages Known']);
+    if (langVal) msg += `Languages: ${langVal}\n`;
     msg += `\n`;
 
     msg += `*RELIGIOUS & FAMILY*\n`;
-    msg += `Maslak: ${p.Maslak || p['Maslak / Religious Background'] || '—'}\n`;
-    msg += `Surname / Biradari: ${p['Surname / Biradari'] || '—'}\n`;
-    msg += `Native Place: ${p['Native Place'] || p['Family Location'] || '—'}\n`;
-    msg += `Family Type: ${p['Family Type'] || '—'}\n`;
+    msg += `Maslak: ${cleanField(p.Maslak || p['Maslak / Religious Background']) || '—'}\n`;
+    msg += `Surname / Biradari: ${cleanField(p['Surname / Biradari']) || '—'}\n`;
+    msg += `Native Place: ${cleanField(p['Native Place'] || p['Family Location']) || '—'}\n`;
+    msg += `Family Type: ${cleanField(p['Family Type']) || '—'}\n`;
     msg += `\n`;
+
+    const aboutVal = cleanField(p['About Candidate']);
+    if (aboutVal) {
+        msg += `*ABOUT CANDIDATE*\n`;
+        msg += `${aboutVal}\n\n`;
+    }
 
     msg += `*MATCH PREFERENCES*\n`;
-    msg += `Preferred Age: ${p['Preferred Age Range'] || '—'}\n`;
-    msg += `Preferred Location: ${p['Preferred Location'] || '—'}\n`;
-    msg += `Preferred Education: ${p['Preferred Education'] || '—'}\n`;
-    msg += `Preferred Profession: ${p['Preferred Profession'] || '—'}\n`;
-    if (p['Other Preferences']) msg += `Other: ${p['Other Preferences']}\n`;
+    msg += `Preferred Age: ${cleanField(p['Preferred Age Range']) || '—'}\n`;
+    msg += `Preferred Location: ${cleanField(p['Preferred Location']) || '—'}\n`;
+    msg += `Preferred Education: ${cleanField(p['Preferred Education']) || '—'}\n`;
+    msg += `Preferred Profession: ${cleanField(p['Preferred Profession']) || '—'}\n`;
+    const otherPrefVal = cleanField(p['Other Preferences']);
+    if (otherPrefVal) msg += `Other: ${otherPrefVal}\n`;
     msg += `\n`;
 
+    msg += `*CONTACT DETAILS*\n`;
+    msg += `Guardian: ${cleanField(p['Guardian Name']) || '—'} (${cleanField(p.Relationship) || '—'})\n`;
     if (includeContact) {
-        msg += `*CONTACT DETAILS*\n`;
-        msg += `Guardian: ${p['Guardian Name'] || '—'} (${p.Relationship || '—'})\n`;
         msg += `Mobile: ${p.Mobile || '—'}\n`;
         msg += `WhatsApp: ${p.WhatsApp || '—'}\n`;
-        msg += `Preferred Time: ${p['Preferred Contact Time'] || '—'}\n`;
-        if (p['Email Address']) msg += `Email: ${p['Email Address']}\n`;
-        if (p['Residential Address']) msg += `Address: ${p['Residential Address']}\n`;
-        msg += `\n`;
     }
+    msg += `Preferred Time: ${cleanField(p['Preferred Contact Time']) || '—'}\n`;
+    if (includeContact && p['Email Address']) {
+        msg += `Email: ${p['Email Address']}\n`;
+    }
+    msg += `\n`;
 
     msg += `Shared via Noor-E-Nikah Matrimonial Services`;
     return msg;
 }
 
 function formatMultiProfileWhatsApp(profileList, includeContact = false) {
+    const cleanField = (v) => {
+        if (v === undefined || v === null) return '';
+        const str = String(v).trim();
+        return !includeContact ? scrubEmailsFromText(str) : str;
+    };
     let msg = `★ *NOOR-E-NIKAH MATRIMONIAL PROFILES* ★\n\n`;
     msg += `Total Profiles: ${profileList.length}\n\n`;
     msg += `*Summary List:*\n`;
     profileList.slice(0, 10).forEach((p, idx) => {
-        msg += `${idx + 1}. ${p['Full Name'] || 'Candidate'} — ${p.Gender || '—'}, ${p.Age ? p.Age + ' yrs' : '—'} | ${p.City || '—'} | ${p.Occupation || '—'} (ID: ${p.profileId || '—'})\n`;
+        msg += `${idx + 1}. ${cleanField(p['Full Name']) || 'Candidate'} — ${cleanField(p.Gender) || '—'}, ${p.Age ? p.Age + ' yrs' : '—'} | ${cleanField(p.City) || '—'} | ${cleanField(p.Occupation) || '—'} (ID: ${p.profileId || '—'})\n`;
     });
     if (profileList.length > 10) {
         msg += `\n... and ${profileList.length - 10} more profile(s).\n`;
     }
     msg += `\n`;
     if (includeContact) {
-        msg += `[Contact Included] Contact details are included in the shared export.\n`;
+        msg += `[Contact Included] Mobile, WhatsApp & Email contact details are included in the shared export.\n`;
     } else {
-        msg += `[Privacy Protected] Contact details are kept private as per selection.\n`;
+        msg += `[Privacy Protected] Mobile, WhatsApp & Email contact details are hidden as per selection.\n`;
     }
     msg += `[CSV Export] A consolidated CSV file has been generated and downloaded to your device for easy record-keeping.\n\n`;
     msg += `Shared via Noor-E-Nikah Matrimonial Services`;
     return msg;
 }
+
+function normalizeWhatsAppPhone(raw) {
+    let digits = String(raw || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.length === 11 && digits.startsWith('0')) {
+        digits = digits.slice(1);
+    }
+    if (digits.length === 10) {
+        return '91' + digits;
+    }
+    return digits;
+}
+
+function getIstDatePlusDays(days = 3) {
+    const istDateStr = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(new Date());
+    const [y, m, d] = istDateStr.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + days));
+    return dt.toISOString().slice(0, 10);
+}
+
+function formatShareShortDate(isoStr) {
+    if (!isoStr) return 'earlier';
+    try {
+        const dt = new Date(isoStr);
+        if (isNaN(dt.getTime())) return 'earlier';
+        return dt.toLocaleDateString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            day: 'numeric',
+            month: 'short'
+        });
+    } catch (e) {
+        return 'earlier';
+    }
+}
+
+function getRecipientPhoneFromProfile(p) {
+    if (!p) return '';
+    const wa = String(p.WhatsApp || p.whatsapp || '').trim();
+    const mob = String(p.Mobile || p.mobile || '').trim();
+    return wa || mob || '';
+}
+
+function findPriorShareForRecipient(existingShares, recipientProfileId, normalizedPhone) {
+    if (!Array.isArray(existingShares) || existingShares.length === 0) return null;
+    for (const s of existingShares) {
+        if (s.recipient_profile_id && recipientProfileId && String(s.recipient_profile_id) === String(recipientProfileId)) {
+            return s;
+        }
+        const sPhone = normalizeWhatsAppPhone(s.recipient_phone);
+        if (normalizedPhone && sPhone && sPhone === normalizedPhone) {
+            return s;
+        }
+    }
+    return null;
+}
+
+function buildDuplicateShareBadgeHtml(priorShare) {
+    if (!priorShare) return '';
+    const dateText = formatShareShortDate(priorShare.sent_at);
+    const statusText = escapeHtml(priorShare.status || 'Sent');
+    const isRejected = String(priorShare.status || '').trim().toLowerCase() === 'rejected';
+    const cls = isRejected
+        ? 'bg-red-100 text-red-800 border-red-300'
+        : 'bg-amber-100 text-amber-900 border-amber-300';
+    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-full border ${cls}">Already sent on ${escapeHtml(dateText)} — Status: ${statusText}</span>`;
+}
+
+function setShareModalSingleModeVisibility(isSingle) {
+    const toggleVis = (id, show) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('hidden', !show);
+    };
+    toggleVis('shareSingleRecipientSection', isSingle);
+    toggleVis('shareSingleNotesSection', isSingle);
+    toggleVis('shareSendQueueSection', isSingle);
+    toggleVis('shareCopyMsgBtn', isSingle);
+    const labelEl = document.getElementById('confirmShareWhatsAppLabel');
+    if (labelEl) {
+        labelEl.innerText = isSingle ? 'Open Generic WhatsApp' : 'Open WhatsApp';
+    }
+}
+
+function getEligibleShareRecipients(sharedProfile) {
+    const sharedPid = sharedProfile ? (sharedProfile.profileId || sharedProfile.profile_id || sharedProfile.id) : '';
+    const sharedGender = String(sharedProfile ? (sharedProfile.Gender || sharedProfile.gender || '') : '').trim().toLowerCase();
+    const expectedGender = sharedGender === 'male' ? 'female' : (sharedGender === 'female' ? 'male' : '');
+
+    return profiles.filter(r => {
+        const rPid = r.profileId || r.profile_id || r.id;
+        if (sharedPid && rPid && String(rPid) === String(sharedPid)) return false;
+        const rStatus = String(r.status || '').trim().toLowerCase();
+        if (rStatus === 'closed' || rStatus === 'nikah done') return false;
+        if (expectedGender) {
+            const rGender = String(r.Gender || r.gender || '').trim().toLowerCase();
+            if (rGender !== expectedGender) return false;
+        }
+        return true;
+    });
+}
+
+function renderShareRecipientList() {
+    const listEl = document.getElementById('shareRecipientList');
+    if (!listEl || shareModalState.type !== 'single' || !shareModalState.profiles[0]) return;
+
+    const sharedProfile = shareModalState.profiles[0];
+    const q = (shareModalState.recipientSearch || '').trim().toLowerCase();
+    const eligible = getEligibleShareRecipients(sharedProfile);
+
+    const filtered = !q ? eligible : eligible.filter(r => {
+        const name = String(r['Full Name'] || r.full_name || '').toLowerCase();
+        const pid = String(r.profileId || r.profile_id || '').toLowerCase();
+        const rawPhone = getRecipientPhoneFromProfile(r);
+        const normPhone = normalizeWhatsAppPhone(rawPhone);
+        const city = String(r.City || r.city || '').toLowerCase();
+        return name.includes(q) || pid.includes(q) || rawPhone.toLowerCase().includes(q) || normPhone.includes(q) || city.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="p-4 text-center text-xs text-wine/60 italic">${eligible.length === 0 ? 'No active opposite-gender profiles available. Use "Send to Other / Unregistered Number" below.' : 'No matching recipients found.'}</div>`;
+        return;
+    }
+
+    const queuedKeys = new Set((shareModalState.queue || []).map(item => item.queueKey));
+
+    listEl.innerHTML = filtered.map(r => {
+        const pid = String(r.profileId || r.profile_id || r.id || '');
+        const name = String(r['Full Name'] || r.full_name || 'Candidate').trim();
+        const age = r.Age || r.age || '';
+        const city = r.City || r.city || '';
+        const rawPhone = getRecipientPhoneFromProfile(r);
+        const normPhone = normalizeWhatsAppPhone(rawPhone);
+        const hasValidPhone = normPhone.length >= 10;
+        const queueKey = 'reg:' + pid;
+        const isChecked = queuedKeys.has(queueKey);
+        const safeQueueKeyAttr = escapeHtml(queueKey);
+
+        const priorShare = findPriorShareForRecipient(shareModalState.existingShares, pid, normPhone);
+        const dupBadge = buildDuplicateShareBadgeHtml(priorShare);
+
+        return `
+            <label class="flex items-start gap-3 p-3 min-h-[44px] hover:bg-[#FAF8F5] transition cursor-pointer ${!hasValidPhone ? 'opacity-60' : ''}">
+                <input
+                    type="checkbox"
+                    class="mt-1 w-5 h-5 rounded border-gold/40 text-wine accent-wine shrink-0 cursor-pointer"
+                    data-share-recipient-key="${safeQueueKeyAttr}"
+                    ${isChecked ? 'checked' : ''}
+                    ${!hasValidPhone ? 'disabled' : ''}
+                    onchange="toggleShareRecipientSelection('${pid.replace(/'/g, "\\'")}', this.checked)"
+                >
+                <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span class="text-sm font-semibold text-wine truncate">${escapeHtml(name)}</span>
+                        <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-gold/20 text-wine border border-gold/30 shrink-0">${escapeHtml(pid)}</span>
+                        ${age ? `<span class="text-[11px] text-wine/60">${escapeHtml(String(age))} yrs</span>` : ''}
+                        ${city ? `<span class="text-[11px] text-wine/60">• ${escapeHtml(city)}</span>` : ''}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-wine/70">
+                        <span class="font-mono">${hasValidPhone ? '+' + escapeHtml(normPhone) : 'No WhatsApp/Mobile number'}</span>
+                        ${dupBadge}
+                    </div>
+                </div>
+            </label>
+        `;
+    }).join('');
+}
+
+function filterShareRecipients(query) {
+    shareModalState.recipientSearch = query !== undefined && query !== null ? String(query) : '';
+    renderShareRecipientList();
+}
+
+function toggleShareRecipientSelection(recipientProfileId, isSelected) {
+    const pid = String(recipientProfileId || '').trim();
+    const queueKey = 'reg:' + pid;
+    if (!shareModalState.queue) shareModalState.queue = [];
+
+    if (isSelected) {
+        if (shareModalState.queue.some(q => q.queueKey === queueKey)) return;
+        const p = profiles.find(x => String(x.profileId || x.profile_id || x.id) === pid);
+        if (!p) return;
+        const rawPhone = getRecipientPhoneFromProfile(p);
+        const normPhone = normalizeWhatsAppPhone(rawPhone);
+        if (normPhone.length < 10) {
+            showDialog('warning', 'Missing Phone Number', `Candidate ${p['Full Name'] || pid} does not have a valid WhatsApp or Mobile number.`);
+            renderShareRecipientList();
+            return;
+        }
+        shareModalState.queue.push({
+            queueKey,
+            recipientProfileId: pid,
+            name: String(p['Full Name'] || p.full_name || 'Candidate').trim(),
+            phone: rawPhone,
+            normalizedPhone: normPhone,
+            city: p.City || p.city || '',
+            age: p.Age || p.age || '',
+            isExternal: false,
+            state: 'pending',
+            sentUrl: ''
+        });
+    } else {
+        shareModalState.queue = shareModalState.queue.filter(q => q.queueKey !== queueKey);
+    }
+
+    renderShareSendQueue();
+}
+
+function toggleShareExternalPanel() {
+    const panel = document.getElementById('shareExternalPanel');
+    const chevron = document.getElementById('shareExternalChevron');
+    const btn = document.getElementById('shareExternalToggleBtn');
+    const errEl = document.getElementById('shareExternalError');
+    if (!panel) return;
+
+    const isHidden = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !isHidden);
+    if (chevron) chevron.classList.toggle('rotate-180', isHidden);
+    if (btn) btn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+    if (errEl) errEl.classList.add('hidden');
+}
+
+function addExternalShareRecipient() {
+    const nameInput = document.getElementById('shareExternalName');
+    const phoneInput = document.getElementById('shareExternalPhone');
+    const errEl = document.getElementById('shareExternalError');
+
+    const name = (nameInput?.value || '').trim();
+    const rawPhone = (phoneInput?.value || '').trim();
+    const normPhone = normalizeWhatsAppPhone(rawPhone);
+
+    const showErr = (msg) => {
+        if (errEl) {
+            errEl.textContent = msg;
+            errEl.classList.remove('hidden');
+        }
+    };
+
+    if (!name) {
+        showErr('Please enter the recipient name.');
+        return;
+    }
+    if (!normPhone || normPhone.length < 10) {
+        showErr('Please enter a valid 10-digit WhatsApp / mobile number.');
+        return;
+    }
+    if (errEl) errEl.classList.add('hidden');
+
+    const queueKey = 'ext:' + normPhone;
+    if (!shareModalState.queue) shareModalState.queue = [];
+    const existing = shareModalState.queue.find(q => q.queueKey === queueKey);
+    if (existing) {
+        showErr(`${existing.name} (+${normPhone}) is already in the Send Queue.`);
+        return;
+    }
+
+    shareModalState.queue.push({
+        queueKey,
+        recipientProfileId: null,
+        name,
+        phone: rawPhone,
+        normalizedPhone: normPhone,
+        city: '',
+        age: '',
+        isExternal: true,
+        state: 'pending',
+        sentUrl: ''
+    });
+
+    if (nameInput) nameInput.value = '';
+    if (phoneInput) phoneInput.value = '';
+
+    renderShareSendQueue();
+}
+
+function removeQueuedShareRecipient(queueKey) {
+    shareModalState.queue = (shareModalState.queue || []).filter(item => item.queueKey !== queueKey);
+    renderShareRecipientList();
+    renderShareSendQueue();
+}
+
+function renderShareSendQueue() {
+    const queueEl = document.getElementById('shareSendQueueList');
+    const queueBadge = document.getElementById('shareQueueCountBadge');
+    const selBadge = document.getElementById('shareSelectedRecipientBadge');
+    if (!queueEl) return;
+
+    const queue = shareModalState.queue || [];
+    const sentCount = queue.filter(i => i.state === 'sent').length;
+
+    if (selBadge) {
+        selBadge.innerText = `${queue.length} selected`;
+    }
+    if (queueBadge) {
+        queueBadge.innerText = queue.length === 0 ? '0 queued' : `${sentCount}/${queue.length} sent`;
+    }
+
+    if (queue.length === 0) {
+        queueEl.innerHTML = `<div class="p-3.5 rounded-xl border border-dashed border-gold/30 bg-[#FAF8F5] text-xs text-wine/60 text-center">Select one or more recipients above (or add an external number) to queue direct WhatsApp sends.</div>`;
+        return;
+    }
+
+    queueEl.innerHTML = queue.map((item, idx) => {
+        const priorShare = findPriorShareForRecipient(shareModalState.existingShares, item.recipientProfileId, item.normalizedPhone);
+        const dupBadge = buildDuplicateShareBadgeHtml(priorShare);
+        const encodedKey = encodeURIComponent(item.queueKey);
+        const isSending = item.state === 'sending';
+        const isSent = item.state === 'sent';
+
+        let actionHtml = '';
+        if (isSent) {
+            actionHtml = `
+                <div class="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end shrink-0">
+                    <span class="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 flex-1 sm:flex-initial">
+                        <span>Sent ✅</span>
+                    </span>
+                    ${item.sentUrl ? `<a href="${escapeHtml(item.sentUrl)}" target="_blank" rel="noopener" class="min-h-[44px] px-2.5 py-2 text-[11px] font-semibold text-wine/70 hover:text-wine underline inline-flex items-center">Re-open</a>` : ''}
+                </div>
+            `;
+        } else {
+            actionHtml = `
+                <div class="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
+                    <button
+                        type="button"
+                        data-queue-send="${escapeHtml(item.queueKey)}"
+                        onclick="sendQueuedWhatsAppItem(decodeURIComponent('${encodedKey}'))"
+                        ${isSending ? 'disabled' : ''}
+                        class="flex-1 sm:flex-initial min-h-[44px] px-4 py-2 bg-[#25D366] hover:bg-[#20ba59] disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-sm transition inline-flex items-center justify-center gap-1.5"
+                    >
+                        <span>${isSending ? 'Sending...' : 'Send on WhatsApp'}</span>
+                    </button>
+                    <button
+                        type="button"
+                        onclick="removeQueuedShareRecipient(decodeURIComponent('${encodedKey}'))"
+                        aria-label="Remove from queue"
+                        title="Remove from queue"
+                        class="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-gold/25 text-wine/60 hover:text-red-700 hover:bg-red-50 transition text-sm font-bold shrink-0"
+                    >&times;</button>
+                </div>
+            `;
+        }
+
+        return `
+            <div class="p-3 rounded-xl border ${isSent ? 'border-emerald-200 bg-emerald-50/40' : 'border-gold/25 bg-[#FAF8F5]'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span class="text-xs font-bold text-wine/50">${idx + 1}.</span>
+                        <span class="text-sm font-semibold text-wine truncate">${escapeHtml(item.name)}</span>
+                        ${item.recipientProfileId
+                            ? `<span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-gold/20 text-wine border border-gold/30 shrink-0">${escapeHtml(item.recipientProfileId)}</span>`
+                            : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 font-semibold shrink-0">External</span>`
+                        }
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-wine/70">
+                        <span class="font-mono">+${escapeHtml(item.normalizedPhone)}</span>
+                        ${item.city ? `<span>• ${escapeHtml(item.city)}</span>` : ''}
+                        ${dupBadge}
+                    </div>
+                </div>
+                ${actionHtml}
+            </div>
+        `;
+    }).join('');
+}
+
+async function fetchExistingProfileShares(sharedProfileId) {
+    const pid = String(sharedProfileId || '').trim();
+    const sessionLogs = Array.isArray(window._sessionProfileShareLogs[pid]) ? window._sessionProfileShareLogs[pid] : [];
+    let dbLogs = [];
+
+    try {
+        if (window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+            const { data, error } = await window.supabaseClient
+                .from('profile_shares')
+                .select('id, shared_profile_id, recipient_profile_id, recipient_name, recipient_phone, status, sent_at, next_follow_up_date, share_note')
+                .eq('shared_profile_id', pid)
+                .order('sent_at', { ascending: false });
+
+            if (error) {
+                console.warn('[WhatsApp Share] Could not fetch prior profile_shares (table may not exist yet):', error.message || error);
+            } else if (Array.isArray(data)) {
+                dbLogs = data;
+            }
+        }
+    } catch (err) {
+        console.warn('[WhatsApp Share] Existing shares fetch skipped:', err);
+    }
+
+    // Merge DB records and session records cleanly (deduped by id or same sent_at+phone)
+    const merged = [...dbLogs];
+    sessionLogs.forEach(sl => {
+        const exists = merged.some(m => (m.id && sl.id && m.id === sl.id) || (m.sent_at === sl.sent_at && m.recipient_phone === sl.recipient_phone));
+        if (!exists) merged.unshift(sl);
+    });
+    merged.sort((a, b) => new Date(b.sent_at || 0).getTime() - new Date(a.sent_at || 0).getTime());
+
+    // Only update if modal is still showing the same profile
+    const activePid = shareModalState.profiles && shareModalState.profiles[0]
+        ? String(shareModalState.profiles[0].profileId || shareModalState.profiles[0].profile_id || '')
+        : '';
+    if (shareModalState.type === 'single' && activePid === pid) {
+        shareModalState.existingShares = merged;
+        shareModalState.sharesLoaded = true;
+        renderShareRecipientList();
+        renderShareSendQueue();
+    }
+}
+
+async function sendQueuedWhatsAppItem(queueKey) {
+    const item = (shareModalState.queue || []).find(q => q.queueKey === queueKey);
+    const sharedProfile = shareModalState.profiles && shareModalState.profiles[0];
+    if (!item || !sharedProfile || item.state === 'sending' || item.state === 'sent') return;
+
+    const normalizedPhone = normalizeWhatsAppPhone(item.normalizedPhone || item.phone);
+    if (!normalizedPhone || normalizedPhone.length < 10) {
+        showDialog('warning', 'Invalid Phone Number', `Cannot send to "${item.name}" because the phone number is invalid.`);
+        return;
+    }
+
+    const sharedPid = String(sharedProfile.profileId || sharedProfile.profile_id || sharedProfile.id || '');
+    const includeContact = Boolean(shareModalState.includeContact);
+    const rawNote = (document.getElementById('shareNoteInput')?.value || '').trim();
+    const shareNote = rawNote !== '' ? rawNote : null;
+
+    const text = formatSingleProfileWhatsApp(sharedProfile, includeContact);
+    const waUrl = `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(sanitizeWhatsAppUrlText(text))}`;
+
+    item.state = 'sending';
+    renderShareSendQueue();
+
+    const sentAtIso = new Date().toISOString();
+    const nextFollowUp = getIstDatePlusDays(3);
+    const localShareId = 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+    const logPayload = {
+        shared_profile_id: sharedPid,
+        recipient_profile_id: item.isExternal ? null : item.recipientProfileId,
+        recipient_name: item.name,
+        recipient_phone: normalizedPhone,
+        privacy_contact_shared: includeContact,
+        sent_at: sentAtIso,
+        next_follow_up_date: nextFollowUp,
+        status: 'Sent',
+        share_note: shareNote
+    };
+    const localShareRecord = { id: localShareId, ...logPayload };
+
+    try {
+        if (window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+            const { data: insertedRows, error } = await window.supabaseClient
+                .from('profile_shares')
+                .insert([logPayload]);
+            if (error) {
+                console.warn('[WhatsApp Share] Failed to log profile share to Supabase:', error.message || error);
+            } else if (Array.isArray(insertedRows) && insertedRows[0] && insertedRows[0].id) {
+                localShareRecord.id = insertedRows[0].id;
+            }
+        }
+    } catch (err) {
+        console.warn('[WhatsApp Share] Share log exception:', err);
+    }
+
+    // Track in session, modal cache, and Step 2 tracker list for immediate live updates
+    if (!Array.isArray(window._sessionProfileShareLogs[sharedPid])) {
+        window._sessionProfileShareLogs[sharedPid] = [];
+    }
+    window._sessionProfileShareLogs[sharedPid].unshift(localShareRecord);
+    if (!Array.isArray(shareModalState.existingShares)) {
+        shareModalState.existingShares = [];
+    }
+    shareModalState.existingShares.unshift(localShareRecord);
+    if (Array.isArray(allProfileShares)) {
+        allProfileShares.unshift(localShareRecord);
+    }
+
+    // Open direct WhatsApp chat & mark row Sent ✅
+    window.open(waUrl, '_blank');
+    item.state = 'sent';
+    item.sentUrl = waUrl;
+    renderShareSendQueue();
+    renderShareRecipientList();
+    refreshFollowUpTrackerUI();
+}
+
+// ============================================================================
+// STEP 2: PROFILE SHARE FOLLOW-UP TRACKER, BADGE, ALERT BANNER & HISTORY
+// ============================================================================
+let allProfileShares = [];
+let followUpTrackerState = {
+    filter: 'due_overdue', // 'due_overdue' | 'overdue' | 'due_today' | 'upcoming' | 'interested' | 'rejected' | 'all'
+    search: '',
+    bannerDismissed: false,
+    editingShareId: null
+};
+window._profileHistoryActiveTab = 'shared_to';
+
+window.getAllProfileShares = () => allProfileShares;
+window.setAllProfileShares = (rows) => {
+    allProfileShares = Array.isArray(rows) ? rows.map(r => ({ ...r })) : [];
+    refreshFollowUpTrackerUI();
+};
+
+function getIstTodayDate() {
+    return getIstDatePlusDays(0);
+}
+
+function formatShareDisplayDate(dateStr) {
+    if (!dateStr) return '—';
+    try {
+        const s = String(dateStr).trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+            const [y, m, d] = s.split('-').map(Number);
+            const dt = new Date(Date.UTC(y, m - 1, d));
+            return dt.toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+        }
+        const dt = new Date(s);
+        if (isNaN(dt.getTime())) return s;
+        return dt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+    } catch (e) {
+        return String(dateStr);
+    }
+}
+
+function classifyProfileShare(share, todayIst = getIstTodayDate()) {
+    const status = String((share && share.status) || 'Sent').trim();
+    const fuDate = String((share && share.next_follow_up_date) || '').slice(0, 10);
+
+    if (status === 'Interested') {
+        return { key: 'interested', label: 'Interested', badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300', isDueOrOverdue: false };
+    }
+    if (status === 'Rejected') {
+        return { key: 'rejected', label: 'Rejected', badgeClass: 'bg-gray-100 text-gray-800 border-gray-300', isDueOrOverdue: false };
+    }
+    if (fuDate && fuDate < todayIst) {
+        return { key: 'overdue', label: 'Overdue', badgeClass: 'bg-red-100 text-red-800 border-red-300', isDueOrOverdue: true };
+    }
+    if (fuDate && fuDate === todayIst) {
+        return { key: 'due_today', label: 'Due Today', badgeClass: 'bg-amber-100 text-amber-900 border-amber-300', isDueOrOverdue: true };
+    }
+    return { key: 'upcoming', label: 'Upcoming', badgeClass: 'bg-blue-100 text-blue-800 border-blue-200', isDueOrOverdue: false };
+}
+
+function getFollowUpCounts(shares = allProfileShares) {
+    const todayIst = getIstTodayDate();
+    const counts = {
+        overdue: 0,
+        dueToday: 0,
+        dueAndOverdue: 0,
+        upcoming: 0,
+        interested: 0,
+        rejected: 0,
+        all: 0
+    };
+    if (!Array.isArray(shares)) return counts;
+
+    shares.forEach(s => {
+        counts.all++;
+        const cls = classifyProfileShare(s, todayIst);
+        if (cls.key === 'overdue') {
+            counts.overdue++;
+            counts.dueAndOverdue++;
+        } else if (cls.key === 'due_today') {
+            counts.dueToday++;
+            counts.dueAndOverdue++;
+        } else if (cls.key === 'upcoming') {
+            counts.upcoming++;
+        } else if (cls.key === 'interested') {
+            counts.interested++;
+        } else if (cls.key === 'rejected') {
+            counts.rejected++;
+        }
+    });
+    return counts;
+}
+
+function getProfileSummaryByPid(profileId) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return { index: -1, profileId: '', name: 'Unknown Profile', city: '' };
+    const idx = profiles.findIndex(x => String(x.profileId || x.profile_id || x.id) === pid);
+    if (idx >= 0) {
+        const p = profiles[idx];
+        return {
+            index: idx,
+            profileId: pid,
+            name: String(p['Full Name'] || p.full_name || 'Candidate').trim(),
+            city: p.City || p.city || ''
+        };
+    }
+    return { index: -1, profileId: pid, name: pid, city: '' };
+}
+
+function openProfileByProfileId(profileId) {
+    const pid = String(profileId || '').trim();
+    if (!pid) return;
+    const idx = profiles.findIndex(x => String(x.profileId || x.profile_id || x.id) === pid);
+    if (idx >= 0) {
+        viewProfile(idx);
+    } else {
+        showDialog('info', 'Profile Not Found', `Profile ${pid} could not be found in the loaded records.`);
+    }
+}
+
+function updateFollowUpBadgesAndBanner() {
+    const counts = getFollowUpCounts(allProfileShares);
+
+    // 1. Sidebar Red Badge
+    const redBadge = document.getElementById('navFollowUpsRedBadge');
+    if (redBadge) {
+        redBadge.innerText = String(counts.dueAndOverdue);
+        if (counts.dueAndOverdue > 0) {
+            redBadge.classList.remove('hidden');
+        } else {
+            redBadge.classList.add('hidden');
+        }
+    }
+
+    // 2. Top Alert Banner
+    const banner = document.getElementById('topFollowUpAlertBanner');
+    const textEl = document.getElementById('topFollowUpAlertText');
+    if (banner && textEl) {
+        if (counts.dueAndOverdue > 0 && !followUpTrackerState.bannerDismissed) {
+            const parts = [];
+            if (counts.overdue > 0) parts.push(`${counts.overdue} overdue`);
+            if (counts.dueToday > 0) parts.push(`${counts.dueToday} due-today`);
+            textEl.innerText = `You have ${parts.join(' and ')} follow-up${counts.dueAndOverdue === 1 ? '' : 's'}.`;
+            banner.classList.remove('hidden');
+        } else {
+            banner.classList.add('hidden');
+        }
+    }
+
+    // 3. Tracker Filter Pill Counts
+    const setTxt = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = String(val);
+    };
+    setTxt('fuCountDueOverdue', counts.dueAndOverdue);
+    setTxt('fuCountOverdue', counts.overdue);
+    setTxt('fuCountDueToday', counts.dueToday);
+    setTxt('fuCountUpcoming', counts.upcoming);
+    setTxt('fuCountInterested', counts.interested);
+    setTxt('fuCountRejected', counts.rejected);
+    setTxt('fuCountAll', counts.all);
+}
+
+function dismissFollowUpAlertBanner() {
+    followUpTrackerState.bannerDismissed = true;
+    const banner = document.getElementById('topFollowUpAlertBanner');
+    if (banner) banner.classList.add('hidden');
+}
+
+function setFollowUpTrackerFilter(filterKey) {
+    followUpTrackerState.filter = filterKey || 'due_overdue';
+    renderFollowUpTracker();
+}
+
+function filterFollowUpTracker(searchVal) {
+    followUpTrackerState.search = searchVal !== undefined && searchVal !== null ? String(searchVal) : '';
+    renderFollowUpTracker();
+}
+
+function refreshFollowUpTrackerUI() {
+    updateFollowUpBadgesAndBanner();
+    if (currentView === 'followups') {
+        renderFollowUpTracker();
+    }
+    const profModal = document.getElementById('profileModal');
+    if (profModal && !profModal.classList.contains('hidden') && !isEditMode && activeProfileIndex !== null && profiles[activeProfileIndex]) {
+        const sec = document.getElementById('profileShareHistorySection');
+        if (sec) {
+            sec.outerHTML = buildProfileShareHistoryHtml(profiles[activeProfileIndex]);
+        }
+    }
+}
+
+async function fetchAllProfileShares() {
+    try {
+        if (window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+            const tbl = window.supabaseClient.from('profile_shares');
+            if (tbl && typeof tbl.select === 'function') {
+                const { data, error } = await tbl
+                    .select('*')
+                    .order('next_follow_up_date', { ascending: true })
+                    .order('sent_at', { ascending: false });
+                if (error) {
+                    console.warn('[Follow-Up Tracker] Could not fetch profile_shares:', error.message || error);
+                } else if (Array.isArray(data)) {
+                    allProfileShares = data.map(r => ({ ...r }));
+                    refreshFollowUpTrackerUI();
+                    return allProfileShares;
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('[Follow-Up Tracker] Share fetch skipped:', err);
+    }
+    refreshFollowUpTrackerUI();
+    return allProfileShares;
+}
+
+async function refreshFollowUpsView() {
+    renderFollowUpTracker();
+    await fetchAllProfileShares();
+}
+
+function renderFollowUpTracker() {
+    const container = document.getElementById('followUpCardsContainer');
+    if (!container) return;
+
+    const todayIst = getIstTodayDate();
+    const activeFilter = followUpTrackerState.filter || 'due_overdue';
+    const q = (followUpTrackerState.search || '').trim().toLowerCase();
+
+    // Update filter pill visual states cleanly
+    document.querySelectorAll('#followUpFilterBar button[data-fu-filter]').forEach(btn => {
+        const fKey = btn.getAttribute('data-fu-filter');
+        const isActive = fKey === activeFilter;
+        btn.classList.toggle('ring-2', isActive);
+        btn.classList.toggle('ring-wine', isActive);
+        btn.classList.toggle('ring-offset-1', isActive);
+        if (fKey === 'due_overdue') {
+            btn.className = isActive
+                ? 'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-wine text-cream border-wine shadow-sm'
+                : 'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-[#FAF8F5] text-wine border-gold/30 hover:bg-gold/10';
+        }
+    });
+
+    const filtered = (allProfileShares || []).filter(share => {
+        const cls = classifyProfileShare(share, todayIst);
+        if (activeFilter === 'due_overdue' && !cls.isDueOrOverdue) return false;
+        if (activeFilter === 'overdue' && cls.key !== 'overdue') return false;
+        if (activeFilter === 'due_today' && cls.key !== 'due_today') return false;
+        if (activeFilter === 'upcoming' && cls.key !== 'upcoming') return false;
+        if (activeFilter === 'interested' && cls.key !== 'interested') return false;
+        if (activeFilter === 'rejected' && cls.key !== 'rejected') return false;
+
+        if (!q) return true;
+        const sharedInfo = getProfileSummaryByPid(share.shared_profile_id);
+        const hay = [
+            share.shared_profile_id,
+            sharedInfo.name,
+            share.recipient_profile_id,
+            share.recipient_name,
+            share.recipient_phone,
+            share.share_note,
+            share.status
+        ].map(v => String(v || '').toLowerCase()).join(' ');
+        return hay.includes(q);
+    });
+
+    // Sort by next_follow_up_date ASC then sent_at DESC
+    filtered.sort((a, b) => {
+        const da = String(a.next_follow_up_date || '9999-99-99');
+        const db = String(b.next_follow_up_date || '9999-99-99');
+        if (da !== db) return da.localeCompare(db);
+        return new Date(b.sent_at || 0).getTime() - new Date(a.sent_at || 0).getTime();
+    });
+
+    if (filtered.length === 0) {
+        const emptyMsgs = {
+            due_overdue: 'No overdue or due-today follow-ups right now.',
+            overdue: 'No overdue follow-ups.',
+            due_today: 'No follow-ups due today.',
+            upcoming: 'No upcoming follow-ups scheduled.',
+            interested: 'No shares marked as Interested yet.',
+            rejected: 'No shares marked as Rejected yet.',
+            all: 'No WhatsApp profile share logs recorded yet.'
+        };
+        container.innerHTML = `
+            <div class="bg-white border border-dashed border-gold/35 rounded-2xl p-8 sm:p-10 text-center text-wine/60 space-y-2">
+                <p class="font-serif text-lg font-semibold text-wine">${emptyMsgs[activeFilter] || 'No matching follow-up records'}</p>
+                <p class="text-xs text-wine/60">When you share profiles via WhatsApp from any profile card, logs automatically appear here with 3-day reminders.</p>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = filtered.map(share => {
+        const cls = classifyProfileShare(share, todayIst);
+        const sharedInfo = getProfileSummaryByPid(share.shared_profile_id);
+        const normPhone = normalizeWhatsAppPhone(share.recipient_phone);
+        const encodedShareId = encodeURIComponent(String(share.id || ''));
+        const privacyLabel = share.privacy_contact_shared ? 'Contact Shared' : 'No Contact';
+        const privacyBadgeCls = share.privacy_contact_shared
+            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+            : 'bg-[#FAF8F5] text-wine/70 border-gold/25';
+
+        const sharedPid = String(share.shared_profile_id || '');
+        const recPid = share.recipient_profile_id ? String(share.recipient_profile_id) : '';
+        const noteText = share.share_note ? escapeHtml(share.share_note) : '—';
+
+        return `
+            <div class="bg-white border border-gold/25 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3 min-w-0">
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gold/15">
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span class="px-2.5 py-0.5 text-[11px] font-bold rounded-full border ${cls.badgeClass}">${escapeHtml(cls.label)}</span>
+                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-gold/15 text-wine border border-gold/30">Status: ${escapeHtml(share.status || 'Sent')}</span>
+                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full border ${privacyBadgeCls}">${privacyLabel}</span>
+                    </div>
+                    <span class="text-[11px] text-wine/60 font-medium">Next Follow-Up: <strong class="text-wine">${escapeHtml(formatShareDisplayDate(share.next_follow_up_date))}</strong></span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs min-w-0">
+                    <div class="space-y-2 min-w-0">
+                        <div>
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-wine/50 block">Profile Shared</span>
+                            <button type="button" onclick="openProfileByProfileId('${sharedPid.replace(/'/g, "\\'")}')" class="mt-0.5 text-left inline-flex flex-wrap items-center gap-1.5 text-sm font-semibold text-wine hover:text-burg hover:underline min-h-[32px]">
+                                <span>${escapeHtml(sharedInfo.name)}</span>
+                                <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-gold/20 text-wine border border-gold/35">${escapeHtml(sharedPid)}</span>
+                            </button>
+                        </div>
+                        <div>
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-wine/50 block">Sent To</span>
+                            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 min-w-0">
+                                ${recPid
+                                    ? `<button type="button" onclick="openProfileByProfileId('${recPid.replace(/'/g, "\\'")}')" class="inline-flex flex-wrap items-center gap-1.5 text-sm font-semibold text-wine hover:text-burg hover:underline min-h-[32px]">
+                                        <span>${escapeHtml(share.recipient_name || 'Candidate')}</span>
+                                        <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-wine/10 text-wine border border-wine/20">${escapeHtml(recPid)}</span>
+                                       </button>`
+                                    : `<span class="text-sm font-semibold text-wine">${escapeHtml(share.recipient_name || 'External Contact')}</span>
+                                       <span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 font-semibold">External</span>`
+                                }
+                                <span class="font-mono text-[11px] text-wine/70">+${escapeHtml(normPhone)}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2 min-w-0 bg-[#FAF8F5] border border-gold/15 rounded-xl p-3">
+                        <div class="flex flex-wrap justify-between gap-2 text-[11px]">
+                            <span class="text-wine/60">Sent Date: <strong class="text-wine">${escapeHtml(formatShareDisplayDate(share.sent_at))}</strong></span>
+                            <span class="text-wine/60">Follow-Up: <strong class="text-wine">${escapeHtml(formatShareDisplayDate(share.next_follow_up_date))}</strong></span>
+                        </div>
+                        <div class="text-xs text-wine/85 break-words">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-wine/50 block mb-0.5">Notes</span>
+                            <span>${noteText}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-2.5 border-t border-gold/15 flex flex-col sm:flex-row gap-2">
+                    <button
+                        type="button"
+                        data-fu-wa="${escapeHtml(String(share.id || ''))}"
+                        onclick="sendFollowUpWhatsAppReminder(decodeURIComponent('${encodedShareId}'))"
+                        class="flex-1 sm:flex-initial min-h-[44px] px-4 py-2 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition inline-flex items-center justify-center gap-1.5"
+                    >
+                        <span>WhatsApp Follow-Up</span>
+                    </button>
+                    <button
+                        type="button"
+                        data-fu-edit="${escapeHtml(String(share.id || ''))}"
+                        onclick="openFollowUpUpdateModal(decodeURIComponent('${encodedShareId}'))"
+                        class="flex-1 sm:flex-initial min-h-[44px] px-4 py-2 border border-gold/35 bg-[#FAF8F5] hover:bg-gold/15 text-wine rounded-xl text-xs sm:text-sm font-semibold transition inline-flex items-center justify-center gap-1.5"
+                    >
+                        <span>Update Status / Reschedule</span>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function sendFollowUpWhatsAppReminder(shareId) {
+    const share = (allProfileShares || []).find(s => String(s.id) === String(shareId));
+    if (!share) return;
+
+    const normPhone = normalizeWhatsAppPhone(share.recipient_phone);
+    if (!normPhone || normPhone.length < 10) {
+        showDialog('warning', 'Invalid Phone Number', 'This follow-up record does not have a valid WhatsApp phone number.');
+        return;
+    }
+
+    const sharedInfo = getProfileSummaryByPid(share.shared_profile_id);
+    const recipientName = String(share.recipient_name || 'Sahab').trim();
+    const sharedPid = String(share.shared_profile_id || '').trim();
+    const sharedName = sharedInfo.name || sharedPid;
+
+    const msg = `Assalamu Alaikum ${recipientName}, humne aapko Noor-e-Nikah se profile ${sharedPid} (${sharedName}) share ki thi. Kya aap is par apna update bata sakte hain?`;
+    const waUrl = `https://wa.me/${normPhone}?text=${encodeURIComponent(sanitizeWhatsAppUrlText(msg))}`;
+    window.open(waUrl, '_blank');
+}
+
+function openFollowUpUpdateModal(shareId) {
+    const share = (allProfileShares || []).find(s => String(s.id) === String(shareId));
+    if (!share) return;
+
+    followUpTrackerState.editingShareId = share.id;
+    const sharedInfo = getProfileSummaryByPid(share.shared_profile_id);
+
+    const subEl = document.getElementById('fuModalSubtitle');
+    if (subEl) {
+        subEl.innerText = `${sharedInfo.name} (${share.shared_profile_id}) → ${share.recipient_name || 'Recipient'}`;
+    }
+
+    const statusEl = document.getElementById('fuEditStatus');
+    if (statusEl) statusEl.value = share.status || 'Sent';
+
+    const dateEl = document.getElementById('fuEditDate');
+    if (dateEl) dateEl.value = String(share.next_follow_up_date || getIstDatePlusDays(3)).slice(0, 10);
+
+    const noteEl = document.getElementById('fuEditNote');
+    if (noteEl) noteEl.value = share.share_note || '';
+
+    const errEl = document.getElementById('fuEditError');
+    if (errEl) {
+        errEl.classList.add('hidden');
+        errEl.textContent = '';
+    }
+
+    const modal = document.getElementById('followUpUpdateModal');
+    if (modal) {
+        lockModalScroll();
+        modal.classList.remove('hidden');
+    }
+}
+
+function closeFollowUpUpdateModal() {
+    const modal = document.getElementById('followUpUpdateModal');
+    if (modal) modal.classList.add('hidden');
+    followUpTrackerState.editingShareId = null;
+    unlockModalScroll();
+}
+
+function setFollowUpModalQuickDays(days) {
+    const dateEl = document.getElementById('fuEditDate');
+    if (!dateEl) return;
+    dateEl.value = getIstDatePlusDays(Number(days) || 3);
+}
+
+async function saveFollowUpUpdate() {
+    const shareId = followUpTrackerState.editingShareId;
+    const share = (allProfileShares || []).find(s => String(s.id) === String(shareId));
+    if (!share) {
+        closeFollowUpUpdateModal();
+        return;
+    }
+
+    const statusEl = document.getElementById('fuEditStatus');
+    const dateEl = document.getElementById('fuEditDate');
+    const noteEl = document.getElementById('fuEditNote');
+    const errEl = document.getElementById('fuEditError');
+    const saveBtn = document.getElementById('fuEditSaveBtn');
+
+    const newStatus = statusEl ? statusEl.value : share.status;
+    const newDate = dateEl ? String(dateEl.value || '').trim() : share.next_follow_up_date;
+    const rawNote = noteEl ? noteEl.value.trim() : '';
+    const newNote = rawNote !== '' ? rawNote : null;
+
+    if (!['Sent', 'Follow-Up', 'Interested', 'Rejected'].includes(newStatus)) {
+        if (errEl) {
+            errEl.textContent = 'Invalid status selected.';
+            errEl.classList.remove('hidden');
+        }
+        return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) {
+        if (errEl) {
+            errEl.textContent = 'Please pick a valid Next Follow-Up Date.';
+            errEl.classList.remove('hidden');
+        }
+        return;
+    }
+
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerText = 'Saving...';
+    }
+
+    const updatePayload = {
+        status: newStatus,
+        next_follow_up_date: newDate,
+        share_note: newNote
+    };
+
+    try {
+        if (window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+            const tbl = window.supabaseClient.from('profile_shares');
+            if (tbl && typeof tbl.update === 'function') {
+                let res;
+                if (String(share.id).startsWith('local-')) {
+                    res = await tbl.update(updatePayload)
+                        .eq('shared_profile_id', share.shared_profile_id)
+                        .eq('recipient_phone', share.recipient_phone)
+                        .eq('sent_at', share.sent_at);
+                } else {
+                    res = await tbl.update(updatePayload).eq('id', share.id);
+                }
+                if (res && res.error) {
+                    throw new Error(res.error.message || 'Database update failed');
+                }
+            }
+        }
+
+        // Update in-memory caches cleanly
+        share.status = newStatus;
+        share.next_follow_up_date = newDate;
+        share.share_note = newNote;
+        share.updated_at = new Date().toISOString();
+
+        const sharedPid = String(share.shared_profile_id || '');
+        if (Array.isArray(window._sessionProfileShareLogs[sharedPid])) {
+            window._sessionProfileShareLogs[sharedPid].forEach(s => {
+                if (String(s.id) === String(share.id) || (s.recipient_phone === share.recipient_phone && s.sent_at === share.sent_at)) {
+                    s.status = newStatus;
+                    s.next_follow_up_date = newDate;
+                    s.share_note = newNote;
+                }
+            });
+        }
+        if (Array.isArray(shareModalState.existingShares)) {
+            shareModalState.existingShares.forEach(s => {
+                if (String(s.id) === String(share.id) || (s.recipient_phone === share.recipient_phone && s.sent_at === share.sent_at)) {
+                    s.status = newStatus;
+                    s.next_follow_up_date = newDate;
+                    s.share_note = newNote;
+                }
+            });
+        }
+
+        closeFollowUpUpdateModal();
+        refreshFollowUpTrackerUI();
+    } catch (err) {
+        console.error('[Follow-Up Tracker] Save update error:', err);
+        if (errEl) {
+            errEl.textContent = err.message || 'Failed to save follow-up update.';
+            errEl.classList.remove('hidden');
+        }
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerText = 'Save Update';
+        }
+    }
+}
+
+function setProfileShareHistoryTab(tabName) {
+    window._profileHistoryActiveTab = (tabName === 'received') ? 'received' : 'shared_to';
+    if (activeProfileIndex !== null && profiles[activeProfileIndex]) {
+        const sec = document.getElementById('profileShareHistorySection');
+        if (sec) {
+            sec.outerHTML = buildProfileShareHistoryHtml(profiles[activeProfileIndex]);
+        }
+    }
+}
+
+function buildProfileShareHistoryHtml(p) {
+    const pid = String(p.profileId || p.profile_id || p.id || '');
+    const todayIst = getIstTodayDate();
+    const sharedToList = (allProfileShares || []).filter(s => String(s.shared_profile_id || '') === pid);
+    const receivedList = (allProfileShares || []).filter(s => s.recipient_profile_id && String(s.recipient_profile_id) === pid);
+    const activeTab = window._profileHistoryActiveTab === 'received' ? 'received' : 'shared_to';
+
+    const rows = activeTab === 'shared_to' ? sharedToList : receivedList;
+    let bodyHtml = '';
+
+    if (rows.length === 0) {
+        const emptyText = activeTab === 'shared_to' ? 'Not shared with anyone yet.' : 'No profiles received yet.';
+        bodyHtml = `<div class="p-5 text-sm text-wine/55 italic text-center">${emptyText}</div>`;
+    } else {
+        bodyHtml = rows.map(share => {
+            const cls = classifyProfileShare(share, todayIst);
+            const encodedId = encodeURIComponent(String(share.id || ''));
+            const isSharedTo = activeTab === 'shared_to';
+            const otherPid = isSharedTo ? (share.recipient_profile_id || '') : (share.shared_profile_id || '');
+            const otherName = isSharedTo
+                ? (share.recipient_name || 'External Contact')
+                : (getProfileSummaryByPid(share.shared_profile_id).name || share.shared_profile_id);
+
+            return `
+                <div class="p-4 border-b border-gold/10 last:border-b-0 hover:bg-[#FAF8F5] transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                    <div class="min-w-0 space-y-1">
+                        <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                            ${otherPid
+                                ? `<button type="button" onclick="openProfileByProfileId('${String(otherPid).replace(/'/g, "\\'")}')" class="inline-flex flex-wrap items-center gap-1.5 font-semibold text-sm text-wine hover:text-burg hover:underline">
+                                    <span>${escapeHtml(otherName)}</span>
+                                    <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-gold/20 text-wine border border-gold/30">${escapeHtml(otherPid)}</span>
+                                   </button>`
+                                : `<span class="font-semibold text-sm text-wine">${escapeHtml(otherName)}</span>
+                                   <span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 font-semibold">External (${escapeHtml(share.recipient_phone || '')})</span>`
+                            }
+                            <span class="px-2 py-0.5 text-[10px] font-bold rounded-full border ${cls.badgeClass}">${escapeHtml(cls.label)}</span>
+                            <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-wine/5 text-wine border border-gold/25">${escapeHtml(share.status || 'Sent')}</span>
+                        </div>
+                        <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-wine/65">
+                            <span>Sent: <strong class="text-wine">${escapeHtml(formatShareDisplayDate(share.sent_at))}</strong></span>
+                            <span>Next Follow-Up: <strong class="text-wine">${escapeHtml(formatShareDisplayDate(share.next_follow_up_date))}</strong></span>
+                        </div>
+                        ${share.share_note ? `<div class="text-xs text-wine/80 break-words"><span class="font-semibold text-wine/60">Notes:</span> ${escapeHtml(share.share_note)}</div>` : ''}
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" onclick="openFollowUpUpdateModal(decodeURIComponent('${encodedId}'))" class="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl border border-gold/30 bg-white hover:bg-gold/10 text-xs font-semibold text-wine transition w-full sm:w-auto">
+                            Update
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    return `
+        <div id="profileShareHistorySection" class="mb-8">
+            <h4 class="font-serif text-sm text-wine/60 font-bold tracking-widest mb-3 border-b border-gold/20 pb-2 uppercase">SHARE HISTORY</h4>
+            <div class="flex flex-wrap gap-2 mb-3">
+                <button type="button" data-history-tab="shared_to" onclick="setProfileShareHistoryTab('shared_to')" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold border transition ${activeTab === 'shared_to' ? 'bg-wine text-cream border-wine shadow-sm' : 'bg-[#FAF8F5] text-wine border-gold/30 hover:bg-gold/10'}">
+                    Shared To (${sharedToList.length})
+                </button>
+                <button type="button" data-history-tab="received" onclick="setProfileShareHistoryTab('received')" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold border transition ${activeTab === 'received' ? 'bg-wine text-cream border-wine shadow-sm' : 'bg-[#FAF8F5] text-wine border-gold/30 hover:bg-gold/10'}">
+                    Received Profiles (${receivedList.length})
+                </button>
+            </div>
+            <div class="bg-white border border-gold/15 rounded-xl shadow-sm overflow-hidden">
+                ${bodyHtml}
+            </div>
+        </div>
+    `;
+}
+
+window.openProfileByProfileId = openProfileByProfileId;
+window.setFollowUpTrackerFilter = setFollowUpTrackerFilter;
+window.filterFollowUpTracker = filterFollowUpTracker;
+window.dismissFollowUpAlertBanner = dismissFollowUpAlertBanner;
+window.refreshFollowUpsView = refreshFollowUpsView;
+window.fetchAllProfileShares = fetchAllProfileShares;
+window.renderFollowUpTracker = renderFollowUpTracker;
+window.sendFollowUpWhatsAppReminder = sendFollowUpWhatsAppReminder;
+window.openFollowUpUpdateModal = openFollowUpUpdateModal;
+window.closeFollowUpUpdateModal = closeFollowUpUpdateModal;
+window.setFollowUpModalQuickDays = setFollowUpModalQuickDays;
+window.saveFollowUpUpdate = saveFollowUpUpdate;
+window.setProfileShareHistoryTab = setProfileShareHistoryTab;
+window.classifyProfileShare = classifyProfileShare;
+window.getFollowUpCounts = getFollowUpCounts;
+window.getIstTodayDate = getIstTodayDate;
+
+async function copyShareWhatsAppMessage() {
+    if (!shareModalState.profiles || shareModalState.profiles.length === 0) return;
+    const text = shareModalState.type === 'single'
+        ? formatSingleProfileWhatsApp(shareModalState.profiles[0], shareModalState.includeContact)
+        : formatMultiProfileWhatsApp(shareModalState.profiles, shareModalState.includeContact);
+
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        }
+        const btn = document.getElementById('shareCopyMsgBtn');
+        if (btn) {
+            const orig = btn.innerHTML;
+            btn.innerHTML = '<span>Copied ✅</span>';
+            setTimeout(() => { btn.innerHTML = orig; }, 1800);
+        }
+    } catch (e) {
+        showDialog('warning', 'Copy Failed', 'Could not copy message to clipboard automatically.');
+    }
+}
+
+window.normalizeWhatsAppPhone = normalizeWhatsAppPhone;
+window.getIstDatePlusDays = getIstDatePlusDays;
+window.filterShareRecipients = filterShareRecipients;
+window.toggleShareRecipientSelection = toggleShareRecipientSelection;
+window.toggleShareExternalPanel = toggleShareExternalPanel;
+window.addExternalShareRecipient = addExternalShareRecipient;
+window.removeQueuedShareRecipient = removeQueuedShareRecipient;
+window.sendQueuedWhatsAppItem = sendQueuedWhatsAppItem;
+window.copyShareWhatsAppMessage = copyShareWhatsAppMessage;
+window.fetchExistingProfileShares = fetchExistingProfileShares;
 
 function openShareSingleProfile(idxOrId) {
     let p = null;
@@ -2450,13 +3791,39 @@ function openShareSingleProfile(idxOrId) {
         p = profiles.find(x => x.id === idxOrId || x.profileId === idxOrId);
     }
     if (!p) return;
+
+    const sharedPid = String(p.profileId || p.profile_id || p.id || '');
+    const sessionLogs = Array.isArray(window._sessionProfileShareLogs[sharedPid]) ? [...window._sessionProfileShareLogs[sharedPid]] : [];
+    const genderLower = String(p.Gender || p.gender || '').trim().toLowerCase();
+    const targetLabel = genderLower === 'male' ? 'Female Candidates' : (genderLower === 'female' ? 'Male Candidates' : 'All Active Candidates');
+
     shareModalState = {
         type: 'single',
         profiles: [p],
-        includeContact: false
+        includeContact: false,
+        queue: [],
+        existingShares: sessionLogs,
+        recipientSearch: '',
+        sharesLoaded: false
     };
+    window.shareModalState = shareModalState;
+
     const toggle = document.getElementById('shareContactToggle');
     if (toggle) toggle.checked = false;
+    const searchEl = document.getElementById('shareRecipientSearch');
+    if (searchEl) searchEl.value = '';
+    const noteEl = document.getElementById('shareNoteInput');
+    if (noteEl) noteEl.value = '';
+    const extPanel = document.getElementById('shareExternalPanel');
+    if (extPanel) extPanel.classList.add('hidden');
+    const extChevron = document.getElementById('shareExternalChevron');
+    if (extChevron) extChevron.classList.remove('rotate-180');
+    const extErr = document.getElementById('shareExternalError');
+    if (extErr) extErr.classList.add('hidden');
+    const genderBadge = document.getElementById('shareRecipientGenderBadge');
+    if (genderBadge) genderBadge.innerText = targetLabel;
+
+    setShareModalSingleModeVisibility(true);
 
     document.getElementById('shareModalTitle').innerText = 'Share Profile on WhatsApp';
     document.getElementById('shareModalSubtitle').innerText = `${p['Full Name'] || 'Candidate'} (${p.profileId})`;
@@ -2464,8 +3831,14 @@ function openShareSingleProfile(idxOrId) {
     document.getElementById('shareMultiNotice').classList.add('hidden');
     document.getElementById('sharePreviewText').innerText = formatSingleProfileWhatsApp(p, false);
 
+    renderShareRecipientList();
+    renderShareSendQueue();
+
     lockModalScroll();
     document.getElementById('shareWhatsAppModal').classList.remove('hidden');
+
+    // Fetch existing shares from public.profile_shares asynchronously for instant duplicate detection
+    fetchExistingProfileShares(sharedPid);
 }
 
 function handleShareAction(type) {
@@ -2501,8 +3874,14 @@ function handleShareAction(type) {
     shareModalState = {
         type: type,
         profiles: shareList,
-        includeContact: false
+        includeContact: false,
+        queue: [],
+        existingShares: [],
+        recipientSearch: '',
+        sharesLoaded: false
     };
+    window.shareModalState = shareModalState;
+    setShareModalSingleModeVisibility(false);
     const toggle = document.getElementById('shareContactToggle');
     if (toggle) toggle.checked = false;
 
@@ -2608,22 +3987,25 @@ function renderListView() {
     }
     const quickStatusEl = document.getElementById('quickListStatusFilter');
     if (quickStatusEl) {
-        quickStatusEl.value = activeFilters.status || 'All';
+        const targetSt = activeFilters.status || 'All';
+        const hasOpt = Array.from(quickStatusEl.options).some(o => o.value === targetSt);
+        quickStatusEl.value = hasOpt ? targetSt : 'All';
     }
+    const activeEntries = getActiveFilterEntries();
+    const hasFilters = activeEntries.length > 0;
     const listFilterDot = document.getElementById('listActiveFilterDot');
     if (listFilterDot) {
-        const hasFilters = Object.entries(activeFilters).some(([k, v]) => v && v !== 'All');
-        if (hasFilters) listFilterDot.classList.remove('hidden');
-        else listFilterDot.classList.add('hidden');
+        listFilterDot.textContent = String(activeEntries.length);
+        listFilterDot.classList.toggle('hidden', !hasFilters);
+        listFilterDot.classList.toggle('inline-flex', hasFilters);
     }
 
     // Filter Chips Render
     let chipsHTML = '';
-    for(let k in activeFilters) {
-        if(activeFilters[k] && activeFilters[k] !== 'All') {
-            chipsHTML += `<span class="px-3 py-1.5 bg-white border border-gold/30 text-wine rounded-full text-[11px] font-bold uppercase shadow-sm">${k}: ${activeFilters[k]}</span>`;
-        }
-    }
+    activeEntries.forEach(([k, v]) => {
+        const { label, displayVal } = formatActiveFilterChip(k, v);
+        chipsHTML += `<span class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gold/30 text-wine rounded-full text-[11px] font-bold uppercase shadow-sm"><span>${escapeHtml(label)}: ${escapeHtml(displayVal)}</span><button type="button" onclick="removeDashboardFilter('${escapeHtml(k)}')" class="text-wine/50 hover:text-wine leading-none" title="Remove filter">✕</button></span>`;
+    });
     const chipsContainer = document.getElementById('activeFiltersContainer');
     if (chipsContainer) {
         if(chipsHTML) {
@@ -3067,6 +4449,7 @@ function getStatusBadgeClass(st) {
     if (st === 'Follow Up') return 'bg-purple-100 text-purple-800 border border-purple-200';
     if (st === 'Contacted') return 'bg-blue-100 text-blue-800 border border-blue-200';
     if (st === 'Closed') return 'bg-gray-100 text-gray-500 border border-gray-200';
+    if (String(st || '').trim().toLowerCase() === 'nikah done') return 'bg-emerald-100 text-emerald-900 border border-emerald-300';
     return 'bg-gray-100 text-gray-700 border border-gray-200';
 }
 
@@ -3096,7 +4479,7 @@ function openChangeStatusModal(idx) {
     const modal = document.getElementById('changeStatusModal');
     if (!modal) {
         // Fallback to basic dialog if modal not found
-        const opts = ['New', 'Reviewed', 'Shortlisted', 'Contacted', 'Follow Up', 'Closed'];
+        const opts = ['New', 'Reviewed', 'Shortlisted', 'Contacted', 'Follow Up', 'Closed', 'Nikah Done'];
         showDialog('info', 'Change Status', 'Select new status for this profile:', (val) => {
             changeStatus(activeProfileIndex, val, true);
         }, true, 'select', opts, p.status || 'New');
@@ -3167,6 +4550,9 @@ function selectStatusOption(statusVal) {
     if (statusVal === 'Closed') {
         if (reasonLabel) reasonLabel.textContent = 'Reason for Closing Profile (Optional):';
         if (reasonInput) reasonInput.placeholder = 'e.g. Solemnized Nikah elsewhere, matched through Noor-e-Nikah, withdrew profile...';
+    } else if (statusVal === 'Nikah Done') {
+        if (reasonLabel) reasonLabel.textContent = 'Nikah Details / Note (Optional):';
+        if (reasonInput) reasonInput.placeholder = 'e.g. Nikah solemnized on DD MMM YYYY (outside platform or with Partner ID)...';
     } else {
         if (reasonLabel) reasonLabel.textContent = 'Admin Note / Reason (Optional):';
         if (reasonInput) reasonInput.placeholder = 'e.g. Verified documents, spoke with guardian, scheduled call...';
@@ -3234,6 +4620,8 @@ async function confirmProfileStatusChange() {
         updateSidebarBadges();
         renderListView();
         if (currentView === 'dashboard') initDashboard();
+        if (currentView === 'paid99') renderPaid99View();
+        if (currentView === 'nikah-done') renderNikahDoneView();
         if (!document.getElementById('profileModal').classList.contains('hidden')) {
             renderProfileModal();
         }
@@ -3273,6 +4661,8 @@ async function changeStatus(idx, st, reRenderModal = false) {
         updateSidebarBadges();
         renderListView();
         if (currentView === 'dashboard') initDashboard();
+        if (currentView === 'paid99') renderPaid99View();
+        if (currentView === 'nikah-done') renderNikahDoneView();
         if (reRenderModal) renderProfileModal();
     } catch(err) {
         console.error(err);
@@ -3576,7 +4966,14 @@ function initDeleteQueryModalListeners() {
                 return;
             }
 
-            // 4. Close WhatsApp sharing modal
+            // 4. Close follow-up share update modal
+            const fuUpdateModal = document.getElementById('followUpUpdateModal');
+            if (fuUpdateModal && !fuUpdateModal.classList.contains('hidden')) {
+                closeFollowUpUpdateModal();
+                return;
+            }
+
+            // 5. Close WhatsApp sharing modal
             const shareModal = document.getElementById('shareWhatsAppModal');
             if (shareModal && !shareModal.classList.contains('hidden')) {
                 closeShareModal();
@@ -3619,7 +5016,7 @@ const pFields = [
     {group: 'FAMILY & RELIGIOUS', f: ['Surname / Biradari', "Father's Occupation", "Mother's Occupation", 'Brothers', 'Sisters', 'Native Place', 'Family Type', 'Maslak', 'Religious Preference']},
     {group: 'ABOUT CANDIDATE', f: ['About Candidate']},
     {group: 'MATCH PREFERENCES', f: ['Preferred Age Range', 'Preferred Location', 'Preferred Education', 'Preferred Profession', 'Other Preferences']},
-    {group: 'CONTACT', f: ['Guardian Name', 'Relationship', 'Mobile', 'WhatsApp', 'Preferred Contact Time', 'Residential Address', 'Email Address']}
+    {group: 'CONTACT', f: ['Guardian Name', 'Relationship', 'Mobile', 'WhatsApp', 'Preferred Contact Time', 'Email Address']}
 ];
 
 // Supabase Data Mapping
@@ -3629,6 +5026,7 @@ const pFields = [
 function viewProfile(idx) {
     activeProfileIndex = idx;
     isEditMode = false;
+    window._profileHistoryActiveTab = 'shared_to';
     lockModalScroll();
     document.getElementById('profileModal').classList.remove('hidden');
     renderProfileModal();
@@ -3649,10 +5047,19 @@ function renderProfileModal() {
     
     // Header Info
     html += `
-        <div class="mb-6 flex flex-wrap gap-4 md:gap-8 p-4 md:p-5 bg-[#FAF8F5] rounded-xl border border-gold/20 shadow-sm">
-            <div class="w-full md:w-auto"><span class="block text-[10px] text-wine/50 font-bold uppercase tracking-wider mb-1">Profile ID</span><span class="font-serif text-xl font-semibold text-wine">${p.profileId}</span></div>
-            <div class="w-1/2 md:w-auto"><span class="block text-[10px] text-wine/50 font-bold uppercase tracking-wider mb-1">Registration Date</span><span class="font-serif text-lg md:text-xl font-semibold text-wine">${(p.createdAt || p.created_at || '').split('T')[0] || '—'}</span></div>
-            <div class="w-1/2 md:w-auto"><span class="block text-[10px] text-wine/50 font-bold uppercase tracking-wider mb-1">Current Status</span><span class="font-serif text-lg md:text-xl font-semibold text-wine">${p.status}</span></div>
+        <div class="mb-6 flex flex-wrap items-center gap-4 md:gap-8 p-4 md:p-5 bg-[#FAF8F5] rounded-xl border border-gold/20 shadow-sm">
+            <div class="w-full sm:w-auto"><span class="block text-[10px] text-wine/50 font-bold uppercase tracking-wider mb-1">Profile ID</span><span class="font-serif text-xl font-semibold text-wine">${p.profileId}</span></div>
+            <div class="w-1/2 sm:w-auto"><span class="block text-[10px] text-wine/50 font-bold uppercase tracking-wider mb-1">Registration Date</span><span class="font-serif text-lg md:text-xl font-semibold text-wine">${(p.createdAt || p.created_at || '').split('T')[0] || '—'}</span></div>
+            <div class="w-1/2 sm:w-auto"><span class="block text-[10px] text-wine/50 font-bold uppercase tracking-wider mb-1">Current Status</span><span class="font-serif text-lg md:text-xl font-semibold text-wine">${p.status}</span></div>
+            <div class="w-full sm:w-auto sm:ml-auto flex items-center">
+                <label for="profilePaid99Checkbox" class="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-3 px-3.5 py-2 rounded-xl border ${p.isPaid99 ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-white border-gold/30 text-wine'} cursor-pointer shadow-xs transition select-none">
+                    <span class="flex items-center gap-2.5">
+                        <input type="checkbox" id="profilePaid99Checkbox" ${p.isPaid99 ? 'checked' : ''} onchange="toggleProfilePaid99(${activeProfileIndex}, this.checked)" class="w-5 h-5 rounded border-gold/40 text-emerald-600 accent-emerald-600 focus:ring-emerald-500 cursor-pointer">
+                        <span class="text-xs font-bold uppercase tracking-wider">Paid ₹99</span>
+                    </span>
+                    ${p.isPaid99 ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Verified</span>' : '<span class="text-[10px] text-wine/50 font-medium">Unpaid</span>'}
+                </label>
+            </div>
         </div>
     `;
 
@@ -3718,9 +5125,12 @@ function renderProfileModal() {
             html += `<button onclick="openFollowUp(${activeProfileIndex})" class="w-full lg:w-auto px-4 py-3.5 md:py-2.5 rounded-xl md:rounded-lg text-[13px] md:text-xs font-bold uppercase bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 transition shadow-sm">Reschedule</button>`;
         } else if(p.status === 'Closed') {
             html += `<button onclick="changeStatus(${activeProfileIndex},'Reviewed', true)" class="w-full lg:w-auto px-4 py-3.5 md:py-2.5 rounded-xl md:rounded-lg text-[13px] md:text-xs font-bold uppercase bg-gray-50 text-gray-700 border border-gray-200 hover:bg-gray-100 transition shadow-sm">Reopen Profile</button>`;
+        } else if(String(p.status || '').trim().toLowerCase() === 'nikah done') {
+            html += `<span class="inline-flex items-center px-3.5 py-2.5 rounded-xl md:rounded-lg text-[12px] font-bold bg-emerald-50 text-emerald-900 border border-emerald-200">💍 Nikah Done — Excluded from AI Matching &amp; WhatsApp Sharing</span>`;
+            html += `<button onclick="changeStatus(${activeProfileIndex},'Reviewed', true)" class="w-full lg:w-auto px-4 py-3.5 md:py-2.5 rounded-xl md:rounded-lg text-[13px] md:text-xs font-bold uppercase bg-gray-50 text-gray-700 border border-gray-200 hover:bg-gray-100 transition shadow-sm lg:ml-auto">Reopen to Reviewed</button>`;
         }
         
-        if (p.status !== 'Closed') {
+        if (p.status !== 'Closed' && String(p.status || '').trim().toLowerCase() !== 'nikah done') {
             html += `<button onclick="changeStatus(${activeProfileIndex},'Closed', true)" class="w-full lg:w-auto px-4 py-3.5 md:py-2.5 rounded-xl md:rounded-lg text-[13px] md:text-xs font-bold uppercase bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 transition shadow-sm lg:ml-auto">Close Profile</button>`;
         }
         html += `</div></div>`;
@@ -3856,6 +5266,8 @@ function renderProfileModal() {
         html += `<div class="mb-8"><h4 class="font-serif text-sm text-wine/60 font-bold tracking-widest mb-4 border-b border-gold/20 pb-2">ADMIN NOTES</h4>
             <div class="bg-white border border-gold/10 rounded-xl shadow-sm overflow-hidden">${nHtml}</div>
         </div>`;
+
+        html += buildProfileShareHistoryHtml(p);
     }
 
     // Actions Header Configuration (Buttons in modal header)
@@ -4190,6 +5602,511 @@ function updateExportViewCounts() {
     setEl('exportCardCountSelected', selCount);
     setEl('exportCardCountFiltered', fltCount);
 }
+
+// ============================================================================
+// PAID ₹99 & NIKAH DONE WORKFLOWS
+// ============================================================================
+window.allConfirmedPairs = window.allConfirmedPairs || [];
+
+async function toggleProfilePaid99(idx, isChecked) {
+    const p = profiles[idx];
+    if (!p) return;
+
+    const checkboxEl = document.getElementById('profilePaid99Checkbox');
+    const prevVal = Boolean(p.isPaid99);
+    const nextVal = Boolean(isChecked);
+    const nowStr = new Date().toISOString();
+
+    if (checkboxEl) checkboxEl.disabled = true;
+
+    try {
+        if (window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+            const { error } = await window.supabaseClient
+                .from('profiles')
+                .update({ is_paid_99: nextVal, updated_at: nowStr })
+                .eq('id', p.id);
+            if (error) throw error;
+        }
+
+        p.isPaid99 = nextVal;
+        p.updatedAt = nowStr;
+
+        updateSidebarBadges();
+        renderListView();
+        if (currentView === 'paid99') renderPaid99View();
+        if (!document.getElementById('profileModal').classList.contains('hidden')) {
+            renderProfileModal();
+        }
+        showAdminNotification(
+            `${nextVal ? 'Marked Paid ₹99' : 'Unmarked Paid ₹99'} for ${p['Full Name'] || p.profileId} (status remains "${p.status}")`,
+            'success'
+        );
+    } catch (err) {
+        console.error('[Admin] Failed to update is_paid_99:', err);
+        p.isPaid99 = prevVal;
+        if (checkboxEl) {
+            checkboxEl.checked = prevVal;
+            checkboxEl.disabled = false;
+        }
+        showDialog('warning', 'Update Failed', 'Failed to update Paid ₹99 status in Supabase. Please retry.');
+    }
+}
+window.toggleProfilePaid99 = toggleProfilePaid99;
+
+function getPaid99SearchTerm() {
+    const el = document.getElementById('paid99SearchInput');
+    return el ? String(el.value || '').trim().toLowerCase() : '';
+}
+
+function filterPaid99View(val) {
+    const clearBtn = document.getElementById('paid99SearchClearBtn');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !String(val || '').trim());
+    renderPaid99View();
+}
+window.filterPaid99View = filterPaid99View;
+
+function clearPaid99Search() {
+    const el = document.getElementById('paid99SearchInput');
+    if (el) el.value = '';
+    const clearBtn = document.getElementById('paid99SearchClearBtn');
+    if (clearBtn) clearBtn.classList.add('hidden');
+    renderPaid99View();
+}
+window.clearPaid99Search = clearPaid99Search;
+
+function resetPaid99Filters() {
+    const searchEl = document.getElementById('paid99SearchInput');
+    if (searchEl) searchEl.value = '';
+    const statusEl = document.getElementById('paid99StatusFilter');
+    if (statusEl) statusEl.value = 'All';
+    const clearBtn = document.getElementById('paid99SearchClearBtn');
+    if (clearBtn) clearBtn.classList.add('hidden');
+    renderPaid99View();
+}
+window.resetPaid99Filters = resetPaid99Filters;
+
+function renderPaid99View() {
+    const container = document.getElementById('paid99CardsContainer');
+    const countBadge = document.getElementById('paid99HeaderCount');
+    const paidProfiles = profiles.filter(p => p && p.isPaid99 === true);
+    const statusEl = document.getElementById('paid99StatusFilter');
+    const statusFilter = statusEl ? String(statusEl.value || 'All').trim() : 'All';
+
+    if (!container) return;
+
+    const q = getPaid99SearchTerm();
+    const filtered = paidProfiles.filter(p => {
+        if (statusFilter !== 'All') {
+            const pStatusNorm = String(p.status || '').trim().toLowerCase();
+            if (pStatusNorm !== statusFilter.toLowerCase()) return false;
+        }
+        if (!q) return true;
+        const name = String(p['Full Name'] || p.full_name || '').toLowerCase();
+        const pid = String(p.profileId || p.profile_id || '').toLowerCase();
+        const phone = String(p.Mobile || p.mobile || p['WhatsApp Number'] || '').toLowerCase();
+        const city = String(p.City || p.city || '').toLowerCase();
+        const state = String(p.State || p.state || '').toLowerCase();
+        const status = String(p.status || '').toLowerCase();
+        return name.includes(q) || pid.includes(q) || phone.includes(q) || city.includes(q) || state.includes(q) || status.includes(q);
+    });
+
+    if (countBadge) {
+        const isSubFiltered = Boolean(q) || statusFilter !== 'All';
+        countBadge.textContent = isSubFiltered
+            ? `${filtered.length} of ${paidProfiles.length} Paid`
+            : `${paidProfiles.length} Paid`;
+    }
+
+    if (filtered.length === 0) {
+        const hasAnyPaid = paidProfiles.length > 0;
+        container.innerHTML = `
+            <div class="col-span-full bg-white border border-dashed border-gold/30 rounded-2xl p-10 text-center text-wine/60 space-y-2.5">
+                <p class="font-serif text-lg font-semibold text-wine">${hasAnyPaid ? 'No matching Paid ₹99 candidates found' : 'No Paid ₹99 candidates recorded yet'}</p>
+                <p class="text-xs text-wine/60 max-w-md mx-auto">${hasAnyPaid ? 'Try clearing the search query or changing the status filter.' : 'Open any candidate Profile Details modal and tick the Paid ₹99 checkbox to track fee payments here.'}</p>
+                ${hasAnyPaid ? '<button type="button" onclick="resetPaid99Filters()" class="min-h-[44px] px-4 py-2 bg-wine text-cream rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-burg transition">Reset Filters</button>' : ''}
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = filtered.map(p => {
+        const idx = profiles.indexOf(p);
+        const name = escapeHtml(p['Full Name'] || p.full_name || 'Candidate');
+        const pid = escapeHtml(p.profileId || p.profile_id || '—');
+        const genderAge = `${escapeHtml(p.Gender || '—')} • ${escapeHtml(p.Age || '—')} yrs`;
+        const location = escapeHtml(p.City ? (p.State ? `${p.City}, ${p.State}` : p.City) : (p.State || '—'));
+        const phone = escapeHtml(p.Mobile || p['WhatsApp Number'] || '—');
+        const regDate = escapeHtml((p.createdAt || p.created_at || '').split('T')[0] || '—');
+
+        return `
+            <div class="bg-white rounded-2xl border border-emerald-200/80 shadow-sm p-4 sm:p-5 flex flex-col justify-between gap-3 hover:shadow-md transition">
+                <div class="space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <h4 class="font-serif font-bold text-wine text-lg leading-tight truncate">${name}</h4>
+                            <p class="font-mono text-xs font-semibold text-wine/60 mt-0.5">${pid}</p>
+                        </div>
+                        <div class="shrink-0">${getStatusBadge(p)}</div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 pt-2 border-t border-gold/15 text-xs text-wine/80">
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase text-wine/45">Gender / Age</span>
+                            <span>${genderAge}</span>
+                        </div>
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase text-wine/45">Phone</span>
+                            <span class="font-mono">${phone}</span>
+                        </div>
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase text-wine/45">Location</span>
+                            <span class="truncate block">${location}</span>
+                        </div>
+                        <div>
+                            <span class="block text-[10px] font-bold uppercase text-wine/45">Registered</span>
+                            <span>${regDate}</span>
+                        </div>
+                    </div>
+                </div>
+                <button type="button" onclick="viewProfile(${idx})" class="w-full min-h-[44px] py-2.5 px-4 bg-[#FAF8F5] hover:bg-gold/15 border border-gold/30 rounded-xl text-xs font-bold uppercase tracking-wider text-wine transition">
+                    Open Profile Details
+                </button>
+            </div>
+        `;
+    }).join('');
+}
+window.renderPaid99View = renderPaid99View;
+
+async function fetchAllConfirmedPairsForAdmin() {
+    let list = [];
+    try {
+        if (typeof PairWorkflowService !== 'undefined' && PairWorkflowService && typeof PairWorkflowService.getPairs === 'function') {
+            list = await PairWorkflowService.getPairs('All');
+        } else if (!window.IS_MOCK_PREVIEW && window.supabaseClient && typeof window.supabaseClient.rpc === 'function') {
+            const { data, error } = await window.supabaseClient.rpc('admin_get_pairs', { p_status: 'All' });
+            if (!error && Array.isArray(data)) {
+                list = data;
+            }
+        } else if (window.IS_MOCK_PREVIEW) {
+            try {
+                const raw = localStorage.getItem('noor_confirmed_pairs');
+                const parsed = raw ? JSON.parse(raw) : [];
+                list = Array.isArray(parsed) ? parsed : [];
+            } catch (e) {}
+        }
+    } catch (err) {
+        console.warn('[Admin] Could not load confirmed pairs:', err);
+    }
+    window.allConfirmedPairs = Array.isArray(list) ? list : [];
+    return window.allConfirmedPairs;
+}
+window.fetchAllConfirmedPairsForAdmin = fetchAllConfirmedPairsForAdmin;
+
+function getNikahDoneSearchTerm() {
+    const el = document.getElementById('nikahDoneSearchInput');
+    return el ? String(el.value || '').trim().toLowerCase() : '';
+}
+
+function filterNikahDoneView(val) {
+    const clearBtn = document.getElementById('nikahDoneSearchClearBtn');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !String(val || '').trim());
+    renderNikahDoneView();
+}
+window.filterNikahDoneView = filterNikahDoneView;
+
+function clearNikahDoneSearch() {
+    const el = document.getElementById('nikahDoneSearchInput');
+    if (el) el.value = '';
+    const clearBtn = document.getElementById('nikahDoneSearchClearBtn');
+    if (clearBtn) clearBtn.classList.add('hidden');
+    renderNikahDoneView();
+}
+window.clearNikahDoneSearch = clearNikahDoneSearch;
+
+async function refreshNikahDoneView() {
+    await fetchAllConfirmedPairsForAdmin();
+    updateSidebarBadges();
+    renderNikahDoneView();
+}
+window.refreshNikahDoneView = refreshNikahDoneView;
+
+function openProfileByIdForNikah(profileId) {
+    const normPid = String(profileId || '').trim();
+    const idx = profiles.findIndex(p => String(p.profileId || p.profile_id || '').trim() === normPid);
+    if (idx !== -1) {
+        viewProfile(idx);
+        return;
+    }
+    if (typeof viewMatchingProfileModal === 'function') {
+        viewMatchingProfileModal(normPid);
+        return;
+    }
+    showDialog('info', 'Profile Not Loaded', `Profile ${normPid} could not be opened in the current list.`);
+}
+window.openProfileByIdForNikah = openProfileByIdForNikah;
+
+function renderNikahDoneView() {
+    const pairsContainer = document.getElementById('nikahDonePairsContainer');
+    const standaloneSection = document.getElementById('nikahDoneStandaloneSection');
+    const standaloneContainer = document.getElementById('nikahDoneStandaloneContainer');
+    const headerCount = document.getElementById('nikahDoneHeaderCount');
+    const couplesBadge = document.getElementById('nikahDoneCouplesBadge');
+    const standaloneBadge = document.getElementById('nikahDoneStandaloneBadge');
+
+    const rawPairs = Array.isArray(window.allConfirmedPairs) ? window.allConfirmedPairs : [];
+    const nikahPairs = rawPairs.filter(pair => String(pair.status || '').trim().toLowerCase() === 'nikah done');
+
+    const pairedProfileIds = new Set();
+    nikahPairs.forEach(pair => {
+        const bId = String(pair.bride_profile_id || (pair.bride && (pair.bride.profile_id || pair.bride.profileId)) || '').trim();
+        const gId = String(pair.groom_profile_id || (pair.groom && (pair.groom.profile_id || pair.groom.profileId)) || '').trim();
+        if (bId) pairedProfileIds.add(bId);
+        if (gId) pairedProfileIds.add(gId);
+    });
+
+    const standaloneProfiles = profiles.filter(p => {
+        const st = String(p.status || '').trim().toLowerCase();
+        const pid = String(p.profileId || p.profile_id || '').trim();
+        return st === 'nikah done' && !pairedProfileIds.has(pid);
+    });
+
+    if (headerCount) {
+        headerCount.textContent = standaloneProfiles.length > 0
+            ? `${nikahPairs.length} Couple${nikahPairs.length === 1 ? '' : 's'} • ${standaloneProfiles.length} Other`
+            : `${nikahPairs.length} Couple${nikahPairs.length === 1 ? '' : 's'}`;
+    }
+    if (couplesBadge) couplesBadge.textContent = `${nikahPairs.length} Couple${nikahPairs.length === 1 ? '' : 's'}`;
+    if (standaloneBadge) standaloneBadge.textContent = `${standaloneProfiles.length} Profile${standaloneProfiles.length === 1 ? '' : 's'}`;
+
+    const q = getNikahDoneSearchTerm();
+    const typeEl = document.getElementById('nikahDoneTypeFilter');
+    const typeFilter = typeEl ? String(typeEl.value || 'all').trim().toLowerCase() : 'all';
+
+    const filteredPairs = typeFilter === 'standalone' ? [] : nikahPairs.filter(pair => {
+        if (!q) return true;
+        const bId = String(pair.bride_profile_id || (pair.bride && pair.bride.profile_id) || '').toLowerCase();
+        const gId = String(pair.groom_profile_id || (pair.groom && pair.groom.profile_id) || '').toLowerCase();
+        const bName = String((pair.bride && pair.bride.full_name) || '').toLowerCase();
+        const gName = String((pair.groom && pair.groom.full_name) || '').toLowerCase();
+        const bCity = String((pair.bride && pair.bride.city) || '').toLowerCase();
+        const gCity = String((pair.groom && pair.groom.city) || '').toLowerCase();
+        const bState = String((pair.bride && pair.bride.state) || '').toLowerCase();
+        const gState = String((pair.groom && pair.groom.state) || '').toLowerCase();
+        const nikahDate = String(pair.nikah_date || '').toLowerCase();
+        const notes = String(pair.admin_notes || '').toLowerCase();
+        return bId.includes(q) || gId.includes(q) || bName.includes(q) || gName.includes(q) || bCity.includes(q) || gCity.includes(q) || bState.includes(q) || gState.includes(q) || nikahDate.includes(q) || notes.includes(q);
+    });
+
+    const filteredStandalone = typeFilter === 'couples' ? [] : standaloneProfiles.filter(p => {
+        if (!q) return true;
+        const name = String(p['Full Name'] || p.full_name || '').toLowerCase();
+        const pid = String(p.profileId || p.profile_id || '').toLowerCase();
+        const phone = String(p.Mobile || p.mobile || '').toLowerCase();
+        const city = String(p.City || p.city || '').toLowerCase();
+        const state = String(p.State || p.state || '').toLowerCase();
+        return name.includes(q) || pid.includes(q) || phone.includes(q) || city.includes(q) || state.includes(q);
+    });
+
+    const couplesSection = pairsContainer ? pairsContainer.parentElement : null;
+    if (couplesSection) {
+        couplesSection.classList.toggle('hidden', typeFilter === 'standalone');
+    }
+
+    if (pairsContainer) {
+        if (filteredPairs.length === 0) {
+            pairsContainer.innerHTML = `
+                <div class="col-span-full bg-white border border-dashed border-emerald-300/80 rounded-2xl p-8 text-center text-wine/60 space-y-1.5">
+                    <p class="font-serif text-lg font-semibold text-wine">${q ? 'No matching Nikah Done couples found' : 'No Married Couples Marked Yet'}</p>
+                    <p class="text-xs text-wine/60 max-w-md mx-auto">${q ? 'Try a different Groom/Bride name or Profile ID.' : 'Go to Active Confirmed Pairs and click "Mark Nikah Done" on a confirmed couple.'}</p>
+                </div>
+            `;
+        } else {
+            pairsContainer.innerHTML = filteredPairs.map(pair => {
+                const bId = escapeHtml(pair.bride_profile_id || (pair.bride && pair.bride.profile_id) || '—');
+                const gId = escapeHtml(pair.groom_profile_id || (pair.groom && pair.groom.profile_id) || '—');
+                const bObj = profiles.find(p => String(p.profileId || p.profile_id || '').trim() === String(pair.bride_profile_id || (pair.bride && pair.bride.profile_id) || '').trim()) || {};
+                const gObj = profiles.find(p => String(p.profileId || p.profile_id || '').trim() === String(pair.groom_profile_id || (pair.groom && pair.groom.profile_id) || '').trim()) || {};
+                const bName = escapeHtml((pair.bride && pair.bride.full_name) || bObj['Full Name'] || 'Bride');
+                const gName = escapeHtml((pair.groom && pair.groom.full_name) || gObj['Full Name'] || 'Groom');
+                const bCity = escapeHtml((pair.bride && pair.bride.city) || bObj.City || '—');
+                const gCity = escapeHtml((pair.groom && pair.groom.city) || gObj.City || '—');
+                const bAge = escapeHtml((pair.bride && pair.bride.age) || bObj.Age || '—');
+                const gAge = escapeHtml((pair.groom && pair.groom.age) || gObj.Age || '—');
+                const nikahDateRaw = pair.nikah_date || (pair.updated_at ? pair.updated_at.split('T')[0] : '');
+                const nikahDateDisplay = nikahDateRaw
+                    ? new Date(nikahDateRaw + (nikahDateRaw.includes('T') ? '' : 'T00:00:00')).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' })
+                    : '—';
+                const notesHtml = pair.admin_notes ? `<p class="text-xs text-wine/75 bg-[#FAF8F5] border border-gold/15 rounded-xl p-2.5">${escapeHtml(pair.admin_notes)}</p>` : '';
+
+                return `
+                    <div class="bg-white border border-emerald-300/80 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-3.5">
+                        <div class="space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-emerald-100">
+                                <span class="px-2.5 py-1 text-[11px] font-bold rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">💍 Nikah Done</span>
+                                <span class="text-xs font-mono text-wine/65">Nikah Date: ${escapeHtml(nikahDateDisplay)}</span>
+                            </div>
+                            <div class="text-center py-2 px-3 rounded-xl bg-gradient-to-r from-blue-50/70 via-emerald-50/60 to-pink-50/70 border border-emerald-200/70">
+                                <p class="font-serif font-bold text-wine text-sm sm:text-base break-words">${gName} <span class="font-mono text-xs text-wine/70">(${gId})</span> 💍 ${bName} <span class="font-mono text-xs text-wine/70">(${bId})</span></p>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-200/60 space-y-1">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[10px] font-bold uppercase text-blue-700">Groom</span>
+                                        <span class="font-mono text-[11px] font-semibold text-wine">${gId}</span>
+                                    </div>
+                                    <div class="font-serif font-bold text-wine text-sm truncate">${gName}</div>
+                                    <div class="text-wine/65">${gAge} yrs • ${gCity}</div>
+                                </div>
+                                <div class="p-3 rounded-xl bg-pink-50/50 border border-pink-200/60 space-y-1">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[10px] font-bold uppercase text-pink-700">Bride</span>
+                                        <span class="font-mono text-[11px] font-semibold text-wine">${bId}</span>
+                                    </div>
+                                    <div class="font-serif font-bold text-wine text-sm truncate">${bName}</div>
+                                    <div class="text-wine/65">${bAge} yrs • ${bCity}</div>
+                                </div>
+                            </div>
+                            ${notesHtml}
+                        </div>
+                        <div class="pt-3 border-t border-gold/15 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <button type="button" onclick="openProfileByIdForNikah('${gId}')" class="min-h-[44px] px-3 py-2 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-900 text-xs font-bold transition">View Groom</button>
+                            <button type="button" onclick="openProfileByIdForNikah('${bId}')" class="min-h-[44px] px-3 py-2 rounded-xl border border-pink-200 bg-pink-50/70 hover:bg-pink-100 text-pink-900 text-xs font-bold transition">View Bride</button>
+                            ${typeof viewBothProfilesModal === 'function'
+                                ? `<button type="button" onclick="viewBothProfilesModal('${bId}', '${gId}')" class="min-h-[44px] px-3 py-2 rounded-xl border border-gold/30 bg-gold/10 hover:bg-gold/20 text-wine text-xs font-bold transition">Compare Both</button>`
+                                : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
+    if (standaloneSection && standaloneContainer) {
+        if (filteredStandalone.length === 0) {
+            standaloneSection.classList.add('hidden');
+            standaloneContainer.innerHTML = '';
+        } else {
+            standaloneSection.classList.remove('hidden');
+            standaloneContainer.innerHTML = filteredStandalone.map(p => {
+                const idx = profiles.indexOf(p);
+                const name = escapeHtml(p['Full Name'] || p.full_name || 'Candidate');
+                const pid = escapeHtml(p.profileId || p.profile_id || '—');
+                const genderAge = `${escapeHtml(p.Gender || '—')} • ${escapeHtml(p.Age || '—')} yrs`;
+                const city = escapeHtml(p.City ? (p.State ? `${p.City}, ${p.State}` : p.City) : (p.State || '—'));
+                const phone = escapeHtml(p.Mobile || p['WhatsApp Number'] || '—');
+
+                return `
+                    <div class="bg-white rounded-2xl border border-emerald-200 shadow-sm p-4 flex flex-col justify-between gap-3">
+                        <div class="space-y-2">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <h4 class="font-serif font-bold text-wine text-base truncate">${name}</h4>
+                                    <p class="font-mono text-xs text-wine/60">${pid}</p>
+                                </div>
+                                <div class="shrink-0">${getStatusBadge(p)}</div>
+                            </div>
+                            <div class="text-xs text-wine/75 space-y-0.5 pt-1 border-t border-gold/10">
+                                <div>${genderAge}</div>
+                                <div class="truncate">${city} • <span class="font-mono">${phone}</span></div>
+                            </div>
+                        </div>
+                        <button type="button" onclick="viewProfile(${idx})" class="w-full min-h-[44px] py-2 px-3 bg-[#FAF8F5] hover:bg-gold/15 border border-gold/30 rounded-xl text-xs font-bold uppercase text-wine transition">Open Profile</button>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+}
+window.renderNikahDoneView = renderNikahDoneView;
+
+async function markConfirmedPairNikahDone(pairId, brideId, groomId) {
+    const bProfile = profiles.find(p => String(p.profileId || p.profile_id || '').trim() === String(brideId || '').trim());
+    const gProfile = profiles.find(p => String(p.profileId || p.profile_id || '').trim() === String(groomId || '').trim());
+    const bName = bProfile ? (bProfile['Full Name'] || bProfile.full_name || brideId) : brideId;
+    const gName = gProfile ? (gProfile['Full Name'] || gProfile.full_name || groomId) : groomId;
+
+    showDialog(
+        'info',
+        'Mark Nikah Done 💍',
+        `Confirm Nikah Done for this couple?\n\n• Groom: ${gName} (${groomId})\n• Bride: ${bName} (${brideId})\n\nThis will mark the pair as "Nikah Done", move them to the Nikah Done section, update both profiles to "Nikah Done", and exclude both from AI Matching and WhatsApp Sharing.`,
+        async () => {
+            const nikahDateIst = (typeof getIstTodayDateString === 'function')
+                ? getIstTodayDateString()
+                : new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+            const nowIso = new Date().toISOString();
+
+            try {
+                if (!window.IS_MOCK_PREVIEW && window.supabaseClient && typeof window.supabaseClient.from === 'function') {
+                    const { error: pairErr } = await window.supabaseClient
+                        .from('confirmed_pairs')
+                        .update({ status: 'Nikah Done', nikah_date: nikahDateIst, updated_at: nowIso })
+                        .eq('id', pairId);
+                    if (pairErr) throw pairErr;
+
+                    const idsToUpdate = [brideId, groomId].filter(Boolean);
+                    if (idsToUpdate.length > 0) {
+                        const { error: profErr } = await window.supabaseClient
+                            .from('profiles')
+                            .update({ status: 'Nikah Done', updated_at: nowIso })
+                            .in('profile_id', idsToUpdate);
+                        if (profErr) throw profErr;
+                    }
+                } else if (typeof PairWorkflowService !== 'undefined' && PairWorkflowService && typeof PairWorkflowService.getLocalPairs === 'function') {
+                    const local = PairWorkflowService.getLocalPairs();
+                    const found = local.find(item => String(item.id) === String(pairId));
+                    if (found) {
+                        found.status = 'Nikah Done';
+                        found.nikah_date = nikahDateIst;
+                        found.updated_at = nowIso;
+                        PairWorkflowService.saveLocalPairs(local);
+                    }
+                }
+
+                // Update local in-memory caches immediately
+                [bProfile, gProfile].forEach(prof => {
+                    if (prof) {
+                        prof.status = 'Nikah Done';
+                        prof.updatedAt = nowIso;
+                    }
+                });
+
+                if (Array.isArray(window.allConfirmedPairs)) {
+                    const existing = window.allConfirmedPairs.find(item => String(item.id) === String(pairId));
+                    if (existing) {
+                        existing.status = 'Nikah Done';
+                        existing.nikah_date = nikahDateIst;
+                        existing.updated_at = nowIso;
+                    } else {
+                        await fetchAllConfirmedPairsForAdmin();
+                    }
+                } else {
+                    await fetchAllConfirmedPairsForAdmin();
+                }
+
+                if (typeof refreshActivePairsCache === 'function') {
+                    await refreshActivePairsCache();
+                }
+                if (typeof renderPairsList === 'function') {
+                    await renderPairsList();
+                }
+                updateSidebarBadges();
+                renderListView();
+                if (currentView === 'dashboard') initDashboard();
+                if (currentView === 'nikah-done') renderNikahDoneView();
+                showAdminNotification(`Nikah Done recorded for ${gName} (${groomId}) 💍 ${bName} (${brideId}).`, 'success');
+            } catch (err) {
+                console.error('[Admin] Mark Nikah Done failed:', err);
+                showDialog('warning', 'Update Failed', 'Could not mark Nikah Done in Supabase: ' + (err.message || err));
+            }
+        },
+        false,
+        'text',
+        [],
+        '',
+        'Confirm Nikah Done 💍',
+        'Cancel'
+    );
+}
+window.markConfirmedPairNikahDone = markConfirmedPairNikahDone;
 
 // Global exports for inline onclick and cross-module calls
 window.exportCSV = exportCSV;

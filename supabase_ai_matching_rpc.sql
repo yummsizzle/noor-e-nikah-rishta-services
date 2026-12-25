@@ -71,6 +71,167 @@ EXCEPTION
 END;
 $$;
 
+-- Helper: Parse messy manual height strings into total inches (NUMERIC)
+-- Supports: 5'5", 5' 5", 5.5, 4.9, 5 ft 4 in, 5ft 10in, 5 feet 6 inches, 5-6, 165 cm, 5'10, 5.10, 5.11, 5.0
+-- Indian matrimonial decimal handling: "5.10" -> 5 ft 10 in (70 in), "5.9" -> 5 ft 9 in (69 in), "4.9" -> 4 ft 9 in (57 in)
+-- Returns NULL cleanly if empty or unparseable (never throws)
+CREATE OR REPLACE FUNCTION public.parse_height_to_inches(p_height text)
+RETURNS numeric
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+    v_raw text;
+    v_clean text;
+    v_match text[];
+    v_feet numeric;
+    v_inches numeric;
+    v_val numeric;
+    v_total numeric;
+BEGIN
+    IF p_height IS NULL OR TRIM(p_height) = '' THEN
+        RETURN NULL;
+    END IF;
+
+    -- Normalize quotes, prime marks, and whitespace
+    v_raw := LOWER(TRIM(p_height));
+    v_raw := REPLACE(v_raw, '’', '''');
+    v_raw := REPLACE(v_raw, '‘', '''');
+    v_raw := REPLACE(v_raw, '′', '''');
+    v_raw := REPLACE(v_raw, '`', '''');
+    v_raw := REPLACE(v_raw, '”', '"');
+    v_raw := REPLACE(v_raw, '“', '"');
+    v_raw := REPLACE(v_raw, '″', '"');
+    v_raw := REGEXP_REPLACE(v_raw, '\s+', ' ', 'g');
+
+    -- Ignore explicit non-values
+    IF v_raw ~ '^(n/?a|none|null|nil|na|unknown|prefer not to say|not specified|-+|_+)$' THEN
+        RETURN NULL;
+    END IF;
+
+    -- Strip parenthetical notes first (e.g., "5'5\" (165 cm)" -> "5'5\"")
+    v_clean := TRIM(REGEXP_REPLACE(v_raw, '\([^)]*\)', ' ', 'g'));
+    v_clean := REGEXP_REPLACE(v_clean, '\s+', ' ', 'g');
+    IF v_clean = '' THEN
+        v_clean := v_raw;
+    END IF;
+
+    -- 1. Centimeters: "165 cm", "168cm", "165.5 cms", "170 centimeters"
+    v_match := regexp_match(v_clean, '^([0-9]+(?:\.[0-9]+)?)\s*(?:cm|cms|centimet(?:er|re)s?)\.?$');
+    IF v_match IS NOT NULL THEN
+        v_total := ROUND((v_match[1]::numeric / 2.54), 2);
+        IF v_total BETWEEN 36 AND 96 THEN
+            RETURN v_total;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    -- 2. Meters: "1.65 m", "1.72m", "1.68 meters"
+    v_match := regexp_match(v_clean, '^([0-9]+(?:\.[0-9]+)?)\s*(?:m|meter|meters|metre|metres)\.?$');
+    IF v_match IS NOT NULL THEN
+        v_total := ROUND(((v_match[1]::numeric * 100.0) / 2.54), 2);
+        IF v_total BETWEEN 36 AND 96 THEN
+            RETURN v_total;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    -- 3. Explicit inches: "65 in", "65 inches", "65\""
+    v_match := regexp_match(v_clean, '^([0-9]{2}(?:\.[0-9]+)?)\s*(?:in\.?|inch|inches|")\.?$');
+    IF v_match IS NOT NULL THEN
+        v_total := ROUND(v_match[1]::numeric, 2);
+        IF v_total BETWEEN 36 AND 96 THEN
+            RETURN v_total;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    -- 4. Feet + Inches with explicit foot marker (', ft, foot, feet)
+    -- Handles: 5'5", 5' 5", 5'10, 5'10", 5 ft 4 in, 5ft 10in, 5 feet 6 inches, 5ft6, 5', 5 ft, 5'5''
+    v_match := regexp_match(
+        v_clean,
+        '^([3-8])\s*(?:''|ft\.?|foot|feet)\s*(?:[-,\s]*([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:"|''''|''|in\.?|inch|inches)?)?\.?$'
+    );
+    IF v_match IS NOT NULL THEN
+        v_feet := v_match[1]::numeric;
+        v_inches := COALESCE(NULLIF(v_match[2], '')::numeric, 0);
+        IF v_inches >= 0 AND v_inches < 12 THEN
+            v_total := ROUND((v_feet * 12) + v_inches, 2);
+            IF v_total BETWEEN 36 AND 96 THEN
+                RETURN v_total;
+            END IF;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    -- 5. Dash or space separated feet & inches: "5-6", "5 - 10", "5 6", "5 10"
+    v_match := regexp_match(v_clean, '^([3-8])\s*[-\s]\s*([0-9]{1,2})\.?$');
+    IF v_match IS NOT NULL THEN
+        v_feet := v_match[1]::numeric;
+        v_inches := v_match[2]::numeric;
+        IF v_inches >= 0 AND v_inches < 12 THEN
+            v_total := ROUND((v_feet * 12) + v_inches, 2);
+            IF v_total BETWEEN 36 AND 96 THEN
+                RETURN v_total;
+            END IF;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    -- 6. Indian matrimonial decimal notation: "5.5" -> 65, "4.9" -> 57, "5.10" -> 70, "5.11" -> 71
+    -- Parse fractional digit string cleanly before numeric conversion so "5.10" yields 10 inches
+    v_match := regexp_match(v_clean, '^([3-8])\.([0-9]{1,2})\s*(?:ft\.?|foot|feet|")?$');
+    IF v_match IS NOT NULL THEN
+        v_feet := v_match[1]::numeric;
+        v_inches := v_match[2]::numeric;
+        IF v_inches >= 0 AND v_inches < 12 THEN
+            v_total := ROUND((v_feet * 12) + v_inches, 2);
+            IF v_total BETWEEN 36 AND 96 THEN
+                RETURN v_total;
+            END IF;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    -- 7. Bare integer feet: "5" -> 60 in, "6" -> 72 in
+    v_match := regexp_match(v_clean, '^([3-8])$');
+    IF v_match IS NOT NULL THEN
+        v_total := ROUND(v_match[1]::numeric * 12, 2);
+        IF v_total BETWEEN 36 AND 96 THEN
+            RETURN v_total;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    -- 8. Bare numeric centimeters without unit: e.g. "165", "170.5" (between 100 and 240 cm)
+    v_match := regexp_match(v_clean, '^([0-9]{3}(?:\.[0-9]+)?)$');
+    IF v_match IS NOT NULL THEN
+        v_val := v_match[1]::numeric;
+        IF v_val BETWEEN 100 AND 240 THEN
+            v_total := ROUND((v_val / 2.54), 2);
+            IF v_total BETWEEN 36 AND 96 THEN
+                RETURN v_total;
+            END IF;
+        END IF;
+        RETURN NULL;
+    END IF;
+
+    -- 9. Fallback for embedded cm value (e.g., "(165 cm)")
+    v_match := regexp_match(v_raw, '([0-9]+(?:\.[0-9]+)?)\s*(?:cm|cms|centimet(?:er|re)s?)');
+    IF v_match IS NOT NULL THEN
+        v_total := ROUND((v_match[1]::numeric / 2.54), 2);
+        IF v_total BETWEEN 36 AND 96 THEN
+            RETURN v_total;
+        END IF;
+    END IF;
+
+    RETURN NULL;
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN NULL;
+END;
+$$;
+
 -- ----------------------------------------------------------------------------
 -- 2. DEDICATED RELATIONSHIP TABLES FOR PAIR MANAGEMENT
 -- ----------------------------------------------------------------------------
@@ -232,9 +393,11 @@ $$;
 -- Evaluates candidate age against a preference range with 2-year boundary flexibility.
 -- ----------------------------------------------------------------------------
 DROP FUNCTION IF EXISTS public.evaluate_single_age_preference(INT, text);
+DROP FUNCTION IF EXISTS public.evaluate_single_age_preference(INT, text, INT);
 CREATE OR REPLACE FUNCTION public.evaluate_single_age_preference(
     p_age INT,
-    p_range_text text
+    p_range_text text,
+    p_age_flexibility INT DEFAULT 2
 )
 RETURNS TABLE (
     pref_status text,
@@ -247,9 +410,12 @@ AS $$
 DECLARE
     v_min int;
     v_max int;
+    v_flex int;
     v_is_flex_lower boolean;
     v_is_flex_upper boolean;
 BEGIN
+    v_flex := CASE WHEN COALESCE(p_age_flexibility, 2) IN (2, 4) THEN COALESCE(p_age_flexibility, 2) ELSE 2 END;
+
     SELECT min_age, max_age INTO v_min, v_max 
     FROM public.parse_preferred_age_range(p_range_text);
 
@@ -266,14 +432,14 @@ BEGIN
         pref_rank := 1;
         pref_label := 'Exact Preference Match (' || v_min || '-' || v_max || ')';
     ELSE
-        -- 2-year flexibility calculation
-        v_is_flex_lower := (v_min > 18 AND p_age >= v_min - 2 AND p_age < v_min);
-        v_is_flex_upper := (v_max < 99 AND p_age > v_max AND p_age <= v_max + 2);
+        -- Dynamic N-year flexibility calculation (2 or 4 years)
+        v_is_flex_lower := (v_min > 18 AND p_age >= GREATEST(18, v_min - v_flex) AND p_age < v_min);
+        v_is_flex_upper := (v_max < 99 AND p_age > v_max AND p_age <= v_max + v_flex);
 
         IF v_is_flex_lower OR v_is_flex_upper THEN
             pref_status := 'FLEXIBLE';
             pref_rank := 2;
-            pref_label := 'Flexible — Within 2 Years (' || v_min || '-' || v_max || ')';
+            pref_label := 'Flexible — Within ' || v_flex || ' Years (' || v_min || '-' || v_max || ')';
         ELSE
             pref_status := 'OUTSIDE';
             pref_rank := 4;
@@ -947,13 +1113,18 @@ $$;
 -- 6. MAIN MATCHING RPC: public.admin_find_ai_matches
 -- Enforces:
 -- 1. Strict Administrator Authentication
--- 2. Target profile & candidate status eligibility: ONLY 'New', 'Review', 'Reviewed'
+-- 2. Target profile & candidate status eligibility: All statuses EXCEPT 'Closed' and 'Nikah Done' (case-insensitive, trimmed)
 -- 3. Exclusion of any profile with an Active confirmed pair
 -- 4. Gender compatibility
 -- 5. Strict Islamic Age-Direction (groom.dob <= bride.dob)
 -- 6. Multi-Maslak grouping (Primary Same-Maslak first, then Admin selected order)
--- 7. Deterministic sorting: Group -> Age gap in days -> Mutual pref rank -> Profile ID
+-- 7. Multi-Marital-Status filtering & priority (Same Marital Status first, then additional selected)
+-- 8. Height compatibility (Groom height >= Bride height; null/unparseable safely allowed)
+-- 9. Dynamic Age Flexibility (±2 or ±4 years) & Strict Top 5 (BOTH_EXACT only)
+-- 10. Deterministic sorting: Maslak Group -> Marital Priority -> Age gap -> Mutual pref -> Profile ID
 -- ----------------------------------------------------------------------------
+DROP FUNCTION IF EXISTS public.admin_find_ai_matches(text, text, text[], text, text, INT, text, INT, INT);
+DROP FUNCTION IF EXISTS public.admin_find_ai_matches(text, text, text[], text, text, INT, text, INT, INT, text[], INT);
 CREATE OR REPLACE FUNCTION public.admin_find_ai_matches(
     p_selected_profile_id text,
     p_direction text,
@@ -963,7 +1134,9 @@ CREATE OR REPLACE FUNCTION public.admin_find_ai_matches(
     p_max_age_gap_days INT DEFAULT NULL,
     p_city_state_search text DEFAULT NULL,
     p_page INT DEFAULT 1,
-    p_page_size INT DEFAULT 10
+    p_page_size INT DEFAULT 10,
+    p_selected_marital_statuses text[] DEFAULT NULL,
+    p_age_flexibility INT DEFAULT 2
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -980,7 +1153,11 @@ DECLARE
     v_ref_date date;
     v_selected_age int;
     v_selected_maslak_norm text;
+    v_selected_marital_norm text;
+    v_selected_height_inches numeric;
     v_norm_status_filter text;
+    v_age_flex int;
+    v_use_marital_filter boolean := false;
     v_result jsonb;
     v_total_examined int;
     v_opposite_gender_count int;
@@ -1022,10 +1199,23 @@ BEGIN
         RAISE EXCEPTION 'At least one Maslak must be selected.';
     END IF;
 
-    -- Validate status filter: strictly 'All', 'New', or 'Reviewed'
+    v_age_flex := COALESCE(p_age_flexibility, 2);
+    IF v_age_flex NOT IN (2, 4) THEN
+        RAISE EXCEPTION 'Invalid age flexibility "%". Supported values are 2 or 4 years.', p_age_flexibility
+            USING ERRCODE = '22023';
+    END IF;
+
+    IF p_selected_marital_statuses IS NOT NULL THEN
+        IF array_length(p_selected_marital_statuses, 1) IS NULL OR array_length(p_selected_marital_statuses, 1) = 0 THEN
+            RAISE EXCEPTION 'At least one Marital Status must be selected.';
+        END IF;
+        v_use_marital_filter := true;
+    END IF;
+
+    -- Validate status filter: 'All', 'New', 'Reviewed', 'Shortlisted', 'Contacted', 'Follow Up'
     v_norm_status_filter := LOWER(TRIM(COALESCE(p_status_filter, 'All')));
-    IF v_norm_status_filter NOT IN ('all', 'new', 'reviewed') THEN
-        RAISE EXCEPTION 'Invalid status filter "%". Supported values are: All, New, Reviewed.', p_status_filter
+    IF v_norm_status_filter NOT IN ('all', 'new', 'reviewed', 'shortlisted', 'contacted', 'follow up') THEN
+        RAISE EXCEPTION 'Invalid status filter "%". Supported values are: All, New, Reviewed, Shortlisted, Contacted, Follow Up.', p_status_filter
             USING ERRCODE = '22023';
     END IF;
 
@@ -1035,9 +1225,9 @@ BEGIN
         RAISE EXCEPTION 'Selected profile not found: %', p_selected_profile_id;
     END IF;
 
-    -- Target profile status eligibility: ONLY 'New' or 'Reviewed'
-    IF v_selected.status IS NULL OR v_selected.status NOT IN ('New', 'Reviewed') THEN
-        RAISE EXCEPTION 'Selected profile status is "%", which is ineligible for matching (must be New or Reviewed).', v_selected.status;
+    -- Target profile status eligibility: Strictly exclude 'Closed' and 'Nikah Done' (case-insensitive, trimmed)
+    IF LOWER(TRIM(COALESCE(v_selected.status, ''))) IN ('closed', 'nikah done') THEN
+        RAISE EXCEPTION 'Selected profile status is "%", which is ineligible for matching.', v_selected.status;
     END IF;
 
     -- Target profile confirmed pair check
@@ -1065,6 +1255,8 @@ BEGIN
     v_ref_date := (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date;
     v_selected_age := COALESCE(v_selected.age, (v_ref_date - v_selected_dob) / 365);
     v_selected_maslak_norm := LOWER(TRIM(COALESCE(v_selected.maslak, '')));
+    v_selected_marital_norm := LOWER(TRIM(COALESCE(v_selected.marital_status, '')));
+    v_selected_height_inches := public.parse_height_to_inches(v_selected.height);
 
     -- 4. Count total examined profiles and opposite-gender profiles
     SELECT COUNT(*) INTO v_total_examined FROM public.profiles WHERE profile_id != p_selected_profile_id;
@@ -1078,17 +1270,22 @@ BEGIN
         SELECT 
             p.*,
             LOWER(TRIM(COALESCE(p.maslak, ''))) AS candidate_maslak_norm,
+            LOWER(TRIM(COALESCE(p.marital_status, ''))) AS candidate_marital_norm,
+            public.parse_height_to_inches(p.height) AS candidate_height_inches,
             public.safe_cast_to_date(p.date_of_birth) AS candidate_dob
         FROM public.profiles p
         WHERE p.profile_id != p_selected_profile_id
           AND LOWER(TRIM(COALESCE(p.gender, ''))) = LOWER(v_target_gender)
           AND public.safe_cast_to_date(p.date_of_birth) IS NOT NULL
-          -- Mandatory status eligibility: ONLY 'New' or 'Reviewed'
-          AND p.status IN ('New', 'Reviewed')
+          -- Mandatory status eligibility: Strictly exclude 'Closed' and 'Nikah Done' (case-insensitive, trimmed)
+          AND LOWER(TRIM(COALESCE(p.status, ''))) NOT IN ('closed', 'nikah done')
           AND (
-              (v_norm_status_filter = 'all' AND p.status IN ('New', 'Reviewed')) OR
-              (v_norm_status_filter = 'new' AND p.status = 'New') OR
-              (v_norm_status_filter = 'reviewed' AND p.status = 'Reviewed')
+              (v_norm_status_filter = 'all') OR
+              (v_norm_status_filter = 'new' AND LOWER(TRIM(COALESCE(p.status, ''))) = 'new') OR
+              (v_norm_status_filter = 'reviewed' AND LOWER(TRIM(COALESCE(p.status, ''))) = 'reviewed') OR
+              (v_norm_status_filter = 'shortlisted' AND LOWER(TRIM(COALESCE(p.status, ''))) = 'shortlisted') OR
+              (v_norm_status_filter = 'contacted' AND LOWER(TRIM(COALESCE(p.status, ''))) = 'contacted') OR
+              (v_norm_status_filter = 'follow up' AND LOWER(TRIM(COALESCE(p.status, ''))) = 'follow up')
           )
           -- Exclude any profile currently in an active confirmed pair
           AND p.profile_id NOT IN (
@@ -1117,21 +1314,61 @@ BEGIN
             LIMIT 1
         ) idx
     ),
+    marital_filtered AS (
+        SELECT
+            mf.*,
+            (
+                v_selected_marital_norm != ''
+                AND mf.candidate_marital_norm = v_selected_marital_norm
+            ) AS is_same_marital_status,
+            CASE
+                WHEN v_selected_marital_norm != '' AND mf.candidate_marital_norm = v_selected_marital_norm THEN 0
+                WHEN v_use_marital_filter THEN COALESCE((
+                    SELECT ms_ord.ordinality
+                    FROM unnest(p_selected_marital_statuses) WITH ORDINALITY AS ms_ord(val, ordinality)
+                    WHERE LOWER(TRIM(ms_ord.val)) = mf.candidate_marital_norm
+                    LIMIT 1
+                ), 99)
+                ELSE 1
+            END AS marital_priority
+        FROM maslak_filtered mf
+        WHERE (
+            NOT v_use_marital_filter
+            OR EXISTS (
+                SELECT 1
+                FROM unnest(p_selected_marital_statuses) AS ms_sel(val)
+                WHERE LOWER(TRIM(ms_sel.val)) = mf.candidate_marital_norm
+            )
+        )
+    ),
+    height_filtered AS (
+        SELECT
+            mrf.*
+        FROM marital_filtered mrf
+        WHERE (
+            -- Missing or unparseable height fallback: do not reject when either height cannot be parsed
+            v_selected_height_inches IS NULL
+            OR mrf.candidate_height_inches IS NULL
+            -- Strict Groom Height >= Bride Height rule when both parse
+            OR (p_direction = 'bride' AND mrf.candidate_height_inches >= v_selected_height_inches)
+            OR (p_direction = 'groom' AND mrf.candidate_height_inches <= v_selected_height_inches)
+        )
+    ),
     age_direction_filtered AS (
         SELECT 
-            mf.*,
+            hf.*,
             CASE 
                 -- Bride matching: Groom must be older or same DOB (candidate_dob <= v_selected_dob)
-                WHEN p_direction = 'bride' AND mf.candidate_dob <= v_selected_dob THEN true
+                WHEN p_direction = 'bride' AND hf.candidate_dob <= v_selected_dob THEN true
                 -- Groom matching: Bride must be younger or same DOB (candidate_dob >= v_selected_dob)
-                WHEN p_direction = 'groom' AND mf.candidate_dob >= v_selected_dob THEN true
+                WHEN p_direction = 'groom' AND hf.candidate_dob >= v_selected_dob THEN true
                 ELSE false
             END AS age_dir_satisfied,
-            (mf.candidate_dob = v_selected_dob) AS is_same_dob,
-            ABS(v_selected_dob - mf.candidate_dob) AS diff_days
-        FROM maslak_filtered mf
-        WHERE (p_direction = 'bride' AND mf.candidate_dob <= v_selected_dob)
-           OR (p_direction = 'groom' AND mf.candidate_dob >= v_selected_dob)
+            (hf.candidate_dob = v_selected_dob) AS is_same_dob,
+            ABS(v_selected_dob - hf.candidate_dob) AS diff_days
+        FROM height_filtered hf
+        WHERE (p_direction = 'bride' AND hf.candidate_dob <= v_selected_dob)
+           OR (p_direction = 'groom' AND hf.candidate_dob >= v_selected_dob)
     ),
     evaluated AS (
         SELECT 
@@ -1168,11 +1405,13 @@ BEGIN
         FROM age_direction_filtered adf
         CROSS JOIN LATERAL public.evaluate_single_age_preference(
             COALESCE(adf.age, (v_ref_date - adf.candidate_dob) / 365), 
-            v_selected.preferred_age_range
+            v_selected.preferred_age_range,
+            v_age_flex
         ) s_pref
         CROSS JOIN LATERAL public.evaluate_single_age_preference(
             v_selected_age, 
-            adf.preferred_age_range
+            adf.preferred_age_range,
+            v_age_flex
         ) c_pref
     )
     SELECT * FROM evaluated;
@@ -1224,11 +1463,14 @@ BEGIN
             'outside_count', v_outside_count,
             'missing_count', v_missing_count,
             'total_eligible_matches', v_total_eligible,
+            'age_flexibility', v_age_flex,
+            'selected_height_inches', v_selected_height_inches,
             'current_page', p_page,
             'page_size', p_page_size,
             'total_pages', v_total_pages
         ),
         'top5', (
+            -- Strict Top 5 Rule: ONLY Exact Age Preference matches (BOTH_EXACT) can enter Top 5
             SELECT COALESCE(jsonb_agg(
                 jsonb_build_object(
                     'profile_id', t.profile_id,
@@ -1240,6 +1482,13 @@ BEGIN
                     'matched_maslak', t.matched_maslak_orig,
                     'matched_maslak_orig', t.matched_maslak_orig,
                     'is_same_maslak', t.is_same_maslak,
+                    'marital_status', t.marital_status,
+                    'is_same_marital_status', t.is_same_marital_status,
+                    'marital_priority', t.marital_priority,
+                    'height', t.height,
+                    'height_inches', t.candidate_height_inches,
+                    'selected_height_inches', v_selected_height_inches,
+                    'age_flexibility', v_age_flex,
                     'city', t.city,
                     'state', t.state,
                     'education', t.education,
@@ -1263,16 +1512,27 @@ BEGIN
                     'explanation', 
                         CASE WHEN t.is_same_maslak THEN 'Same Maslak (' || t.matched_maslak_orig || '). '
                              ELSE 'Admin selected ' || t.matched_maslak_orig || ' as additional Maslak. ' END ||
-                        'Gender compatible. Age direction satisfied. Mutual preference: ' || t.combined_pref_status,
+                        CASE WHEN t.is_same_marital_status THEN 'Same Marital Status. '
+                             WHEN t.marital_status IS NOT NULL THEN 'Marital Status: ' || t.marital_status || '. '
+                             ELSE '' END ||
+                        CASE WHEN v_selected_height_inches IS NOT NULL AND t.candidate_height_inches IS NOT NULL THEN 'Height compatible. '
+                             ELSE 'Height check bypassed (missing height). ' END ||
+                        'Age Flex ±' || v_age_flex || ' yrs. Mutual preference: ' || t.combined_pref_status,
                     'match_explanation',
                         CASE WHEN t.is_same_maslak THEN 'Same Maslak (' || t.matched_maslak_orig || '). '
                              ELSE 'Admin selected ' || t.matched_maslak_orig || ' as additional Maslak. ' END ||
-                        'Gender compatible. Age direction satisfied. Mutual preference: ' || t.combined_pref_status
+                        CASE WHEN t.is_same_marital_status THEN 'Same Marital Status. '
+                             WHEN t.marital_status IS NOT NULL THEN 'Marital Status: ' || t.marital_status || '. '
+                             ELSE '' END ||
+                        CASE WHEN v_selected_height_inches IS NOT NULL AND t.candidate_height_inches IS NOT NULL THEN 'Height compatible. '
+                             ELSE 'Height check bypassed (missing height). ' END ||
+                        'Age Flex ±' || v_age_flex || ' yrs. Mutual preference: ' || t.combined_pref_status
                 )
             ), '[]'::jsonb)
             FROM (
                 SELECT * FROM _tmp_filtered_matches
-                ORDER BY group_priority ASC, diff_days ASC, combined_pref_rank ASC, profile_id ASC
+                WHERE combined_pref_status = 'BOTH_EXACT'
+                ORDER BY group_priority ASC, marital_priority ASC, diff_days ASC, combined_pref_rank ASC, profile_id ASC
                 LIMIT 5
             ) t
         ),
@@ -1295,6 +1555,13 @@ BEGIN
                             'matched_maslak', g.matched_maslak_orig,
                             'matched_maslak_orig', g.matched_maslak_orig,
                             'is_same_maslak', g.is_same_maslak,
+                            'marital_status', g.marital_status,
+                            'is_same_marital_status', g.is_same_marital_status,
+                            'marital_priority', g.marital_priority,
+                            'height', g.height,
+                            'height_inches', g.candidate_height_inches,
+                            'selected_height_inches', v_selected_height_inches,
+                            'age_flexibility', v_age_flex,
                             'city', g.city,
                             'state', g.state,
                             'education', g.education,
@@ -1318,13 +1585,23 @@ BEGIN
                             'explanation', 
                                 CASE WHEN g.is_same_maslak THEN 'Same Maslak (' || g.matched_maslak_orig || '). '
                                      ELSE 'Admin selected ' || g.matched_maslak_orig || ' as additional Maslak. ' END ||
-                                'Gender compatible. Age direction satisfied. Mutual preference: ' || g.combined_pref_status,
+                                CASE WHEN g.is_same_marital_status THEN 'Same Marital Status. '
+                                     WHEN g.marital_status IS NOT NULL THEN 'Marital Status: ' || g.marital_status || '. '
+                                     ELSE '' END ||
+                                CASE WHEN v_selected_height_inches IS NOT NULL AND g.candidate_height_inches IS NOT NULL THEN 'Height compatible. '
+                                     ELSE 'Height check bypassed (missing height). ' END ||
+                                'Age Flex ±' || v_age_flex || ' yrs. Mutual preference: ' || g.combined_pref_status,
                             'match_explanation',
                                 CASE WHEN g.is_same_maslak THEN 'Same Maslak (' || g.matched_maslak_orig || '). '
                                      ELSE 'Admin selected ' || g.matched_maslak_orig || ' as additional Maslak. ' END ||
-                                'Gender compatible. Age direction satisfied. Mutual preference: ' || g.combined_pref_status
+                                CASE WHEN g.is_same_marital_status THEN 'Same Marital Status. '
+                                     WHEN g.marital_status IS NOT NULL THEN 'Marital Status: ' || g.marital_status || '. '
+                                     ELSE '' END ||
+                                CASE WHEN v_selected_height_inches IS NOT NULL AND g.candidate_height_inches IS NOT NULL THEN 'Height compatible. '
+                                     ELSE 'Height check bypassed (missing height). ' END ||
+                                'Age Flex ±' || v_age_flex || ' yrs. Mutual preference: ' || g.combined_pref_status
                         )
-                        ORDER BY g.diff_days ASC, g.combined_pref_rank ASC, g.profile_id ASC
+                        ORDER BY g.marital_priority ASC, g.diff_days ASC, g.combined_pref_rank ASC, g.profile_id ASC
                     ) AS candidates
                 FROM _tmp_filtered_matches g
                 GROUP BY g.group_priority, g.matched_maslak_orig, g.is_same_maslak
@@ -1343,6 +1620,13 @@ BEGIN
                     'matched_maslak', p_match.matched_maslak_orig,
                     'matched_maslak_orig', p_match.matched_maslak_orig,
                     'is_same_maslak', p_match.is_same_maslak,
+                    'marital_status', p_match.marital_status,
+                    'is_same_marital_status', p_match.is_same_marital_status,
+                    'marital_priority', p_match.marital_priority,
+                    'height', p_match.height,
+                    'height_inches', p_match.candidate_height_inches,
+                    'selected_height_inches', v_selected_height_inches,
+                    'age_flexibility', v_age_flex,
                     'city', p_match.city,
                     'state', p_match.state,
                     'education', p_match.education,
@@ -1366,16 +1650,26 @@ BEGIN
                     'explanation', 
                         CASE WHEN p_match.is_same_maslak THEN 'Same Maslak (' || p_match.matched_maslak_orig || '). '
                              ELSE 'Admin selected ' || p_match.matched_maslak_orig || ' as additional Maslak. ' END ||
-                        'Gender compatible. Age direction satisfied. Mutual preference: ' || p_match.combined_pref_status,
+                        CASE WHEN p_match.is_same_marital_status THEN 'Same Marital Status. '
+                             WHEN p_match.marital_status IS NOT NULL THEN 'Marital Status: ' || p_match.marital_status || '. '
+                             ELSE '' END ||
+                        CASE WHEN v_selected_height_inches IS NOT NULL AND p_match.candidate_height_inches IS NOT NULL THEN 'Height compatible. '
+                             ELSE 'Height check bypassed (missing height). ' END ||
+                        'Age Flex ±' || v_age_flex || ' yrs. Mutual preference: ' || p_match.combined_pref_status,
                     'match_explanation',
                         CASE WHEN p_match.is_same_maslak THEN 'Same Maslak (' || p_match.matched_maslak_orig || '). '
                              ELSE 'Admin selected ' || p_match.matched_maslak_orig || ' as additional Maslak. ' END ||
-                        'Gender compatible. Age direction satisfied. Mutual preference: ' || p_match.combined_pref_status
+                        CASE WHEN p_match.is_same_marital_status THEN 'Same Marital Status. '
+                             WHEN p_match.marital_status IS NOT NULL THEN 'Marital Status: ' || p_match.marital_status || '. '
+                             ELSE '' END ||
+                        CASE WHEN v_selected_height_inches IS NOT NULL AND p_match.candidate_height_inches IS NOT NULL THEN 'Height compatible. '
+                             ELSE 'Height check bypassed (missing height). ' END ||
+                        'Age Flex ±' || v_age_flex || ' yrs. Mutual preference: ' || p_match.combined_pref_status
                 )
             ), '[]'::jsonb)
             FROM (
                 SELECT * FROM _tmp_filtered_matches
-                ORDER BY group_priority ASC, diff_days ASC, combined_pref_rank ASC, profile_id ASC
+                ORDER BY group_priority ASC, marital_priority ASC, diff_days ASC, combined_pref_rank ASC, profile_id ASC
                 OFFSET v_offset
                 LIMIT p_page_size
             ) p_match
@@ -1392,9 +1686,9 @@ $$;
 -- Grant execution strictly to authenticated users (admin UID validated inside each RPC).
 -- (Unnecessary service_role grants removed per security policy).
 -- ----------------------------------------------------------------------------
-REVOKE ALL ON FUNCTION public.admin_find_ai_matches(text, text, text[], text, text, INT, text, INT, INT) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.admin_find_ai_matches(text, text, text[], text, text, INT, text, INT, INT) FROM anon;
-GRANT EXECUTE ON FUNCTION public.admin_find_ai_matches(text, text, text[], text, text, INT, text, INT, INT) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_find_ai_matches(text, text, text[], text, text, INT, text, INT, INT, text[], INT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.admin_find_ai_matches(text, text, text[], text, text, INT, text, INT, INT, text[], INT) FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_find_ai_matches(text, text, text[], text, text, INT, text, INT, INT, text[], INT) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.admin_confirm_pair(text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.admin_confirm_pair(text, text, text) FROM anon;
@@ -1440,8 +1734,9 @@ GRANT EXECUTE ON FUNCTION public.admin_get_shortlists(text, text) TO authenticat
 -- Revoke all permissions from PUBLIC, anon, and authenticated (defense-in-depth).
 -- Internal execution by authorised SECURITY DEFINER functions (owned by postgres) remains intact.
 REVOKE ALL ON FUNCTION public.safe_cast_to_date(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.parse_height_to_inches(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.parse_preferred_age_range(text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.evaluate_single_age_preference(INT, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.evaluate_single_age_preference(INT, text, INT) FROM PUBLIC, anon, authenticated;
 
 -- RLS on relationship tables
 ALTER TABLE public.match_shortlists ENABLE ROW LEVEL SECURITY;

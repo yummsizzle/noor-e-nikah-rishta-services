@@ -294,6 +294,13 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
       <span class="sidebar-tooltip">Pairs</span>
     </a>
 
+    <a href="#" data-target="nikah-done" class="flex items-center gap-3.5 px-4 py-3 rounded-xl text-cream/70 hover:bg-white/5 transition nav-link group relative" title="Nikah Done">
+      <svg class="w-5 h-5 flex-shrink-0 text-emerald-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 13l4 4L19 7"/></svg>
+      <span class="font-medium tracking-wide sidebar-expanded-item whitespace-nowrap">Nikah Done</span>
+      <span id="navNikahDoneBadge" class="hidden sidebar-expanded-item bg-emerald-600/90 text-white px-2 py-0.5 rounded-full text-[10px] ml-auto font-bold shadow-sm">0</span>
+      <span class="sidebar-tooltip">Nikah Done</span>
+    </a>
+
     <a href="#" data-target="shortlisted" class="flex items-center gap-3.5 px-4 py-3 rounded-xl text-cream/70 hover:bg-white/5 transition nav-link group relative" title="Shortlisted">
       <svg class="w-5 h-5 flex-shrink-0 text-cream/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
       <span class="font-medium tracking-wide sidebar-expanded-item whitespace-nowrap">Shortlisted</span>
@@ -304,6 +311,13 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
       <svg class="w-5 h-5 flex-shrink-0 text-cream/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
       <span class="font-medium tracking-wide sidebar-expanded-item whitespace-nowrap">Follow Up</span>
       <span class="sidebar-tooltip">Follow Up</span>
+    </a>
+
+    <a href="#" data-target="followups" class="flex items-center gap-3.5 px-4 py-3 rounded-xl text-cream/70 hover:bg-white/5 transition nav-link group relative" title="Follow-Up Tracker">
+      <svg class="w-5 h-5 flex-shrink-0 text-gold-lt" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+      <span class="font-medium tracking-wide sidebar-expanded-item whitespace-nowrap">Follow-Up Tracker</span>
+      <span id="navFollowUpsRedBadge" class="hidden sidebar-expanded-item bg-red-600 text-white px-2 py-0.5 rounded-full text-[10px] ml-auto font-bold shadow-sm">0</span>
+      <span class="sidebar-tooltip">Follow-Up Tracker</span>
     </a>
 
     <a href="#" data-target="contacted" class="flex items-center gap-3.5 px-4 py-3 rounded-xl text-cream/70 hover:bg-white/5 transition nav-link group relative" title="Contacted">
@@ -328,6 +342,13 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
       <svg class="w-5 h-5 flex-shrink-0 text-cream/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
       <span class="font-medium tracking-wide sidebar-expanded-item whitespace-nowrap">Notes</span>
       <span class="sidebar-tooltip">Notes</span>
+    </a>
+
+    <a href="#" data-target="paid99" class="flex items-center gap-3.5 px-4 py-3 rounded-xl text-cream/70 hover:bg-white/5 transition nav-link group relative" title="Paid ₹99">
+      <svg class="w-5 h-5 flex-shrink-0 text-emerald-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 8h6m-5 4h4m-7 8h10a2 2 0 002-2V6a2 2 0 00-2-2H7a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+      <span class="font-medium tracking-wide sidebar-expanded-item whitespace-nowrap">Paid ₹99</span>
+      <span id="navPaid99Badge" class="hidden sidebar-expanded-item bg-green-600/90 text-white px-2 py-0.5 rounded-full text-[10px] ml-auto font-bold shadow-sm">0</span>
+      <span class="sidebar-tooltip">Paid ₹99</span>
     </a>
 
     <a href="#" data-target="export" class="flex items-center gap-3.5 px-4 py-3 rounded-xl text-cream/70 hover:bg-white/5 transition nav-link group relative" title="Export Data">
@@ -409,6 +430,25 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
 
   <!-- SCROLL AREA -->
   <div class="flex-1 overflow-y-auto p-4 md:p-8 lg:px-10 pb-20 custom-scrollbar" id="mainScrollArea">
+
+    <!-- TOP FOLLOW-UP REMINDER ALERT BANNER (STEP 2) -->
+    <div id="topFollowUpAlertBanner" class="hidden mb-5 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-red-50 via-amber-50 to-white border border-red-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-red-100 text-red-700 border border-red-200 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs font-bold uppercase tracking-wider text-red-800">Follow-Up Reminders</div>
+          <p id="topFollowUpAlertText" class="text-sm font-medium text-wine break-words">You have overdue follow-ups awaiting review.</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+        <button type="button" id="topFollowUpAlertBtn" onclick="navigate('followups')" class="flex-1 sm:flex-initial min-h-[44px] px-4 py-2 rounded-xl bg-wine hover:bg-wine/90 text-cream text-xs sm:text-sm font-semibold shadow-sm transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <span>View Follow-Ups &rarr;</span>
+        </button>
+        <button type="button" onclick="dismissFollowUpAlertBanner()" aria-label="Dismiss reminder for this session" title="Dismiss reminder" class="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-red-200 bg-white text-wine/60 hover:text-wine hover:bg-red-50 transition text-lg font-bold">&times;</button>
+      </div>
+    </div>
 
     <!-- DASHBOARD VIEW -->
     <div id="view-dashboard" class="page-view flex flex-col gap-8">
@@ -564,7 +604,7 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
                 type="text"
                 id="dashSearchInput"
                 placeholder="Search recent..."
-                class="w-full px-4 py-2.5 bg-[#FAF8F5] border border-gold/20 rounded-xl text-[15px] md:text-sm text-wine placeholder:text-wine/40 focus:outline-none focus:border-wine/50 transition pr-9"
+                class="w-full min-h-[44px] px-4 py-2.5 bg-[#FAF8F5] border border-gold/20 rounded-xl text-[15px] md:text-sm text-wine placeholder:text-wine/40 focus:outline-none focus:border-wine/50 transition pr-9"
               >
               <button
                 type="button"
@@ -578,11 +618,11 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
               type="button"
               id="dashFilterBtn"
               onclick="openDashboardFilter()"
-              class="inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-gold/20 bg-[#FAF8F5] sm:bg-white rounded-xl text-[14px] md:text-sm font-medium text-wine hover:bg-gray-50 transition shadow-sm relative shrink-0"
+              class="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-gold/20 bg-[#FAF8F5] sm:bg-white rounded-xl text-[14px] md:text-sm font-medium text-wine hover:bg-gray-50 transition shadow-sm relative shrink-0"
             >
               <svg class="w-4 h-4 text-wine/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
               <span>Filter</span>
-              <span id="dashActiveFilterDot" class="hidden w-2 h-2 rounded-full bg-wine"></span>
+              <span id="dashActiveFilterDot" class="hidden min-w-[20px] h-5 px-1.5 items-center justify-center rounded-full bg-wine text-cream text-[10px] font-bold">0</span>
             </button>
           </div>
         </div>
@@ -712,7 +752,7 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
               type="text"
               id="listSearchInput"
               placeholder="Search by name, ID, city, state, maslak..."
-              class="w-full pl-10 pr-9 py-2.5 bg-[#FAF8F5] border border-gold/20 rounded-xl text-[15px] md:text-sm text-wine placeholder:text-wine/40 focus:outline-none focus:border-wine/50 transition"
+              class="w-full min-h-[44px] pl-10 pr-9 py-2.5 bg-[#FAF8F5] border border-gold/20 rounded-xl text-[15px] md:text-sm text-wine placeholder:text-wine/40 focus:outline-none focus:border-wine/50 transition"
             >
             <button
               type="button"
@@ -726,7 +766,7 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
             <select
               id="quickListStatusFilter"
               onchange="handleQuickStatusFilter(this.value)"
-              class="flex-1 md:flex-initial px-3.5 py-2.5 bg-[#FAF8F5] border border-gold/20 rounded-xl text-sm font-medium text-wine focus:outline-none focus:border-wine/50 transition cursor-pointer"
+              class="flex-1 md:flex-initial min-h-[44px] px-3.5 py-2.5 bg-[#FAF8F5] border border-gold/20 rounded-xl text-sm font-medium text-wine focus:outline-none focus:border-wine/50 transition cursor-pointer"
             >
               <option value="All">All Statuses</option>
               <option value="New">Pending Review (New)</option>
@@ -735,14 +775,16 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
               <option value="Contacted">Contacted</option>
               <option value="Follow Up">Follow Up</option>
               <option value="Closed">Closed</option>
+              <option value="Nikah Done">Nikah Done</option>
             </select>
             <button
+              id="listFilterModalBtn"
               onclick="openFilterModal()"
-              class="px-4 py-2.5 border border-gold/20 bg-[#FAF8F5] md:bg-white rounded-xl text-sm font-medium text-wine hover:bg-gray-50 transition shadow-sm relative shrink-0 inline-flex items-center gap-2"
+              class="min-h-[44px] px-4 py-2.5 border border-gold/20 bg-[#FAF8F5] md:bg-white rounded-xl text-sm font-medium text-wine hover:bg-gray-50 transition shadow-sm relative shrink-0 inline-flex items-center justify-center gap-2"
             >
               <svg class="w-4 h-4 text-wine/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
               <span>Filter</span>
-              <span id="listActiveFilterDot" class="hidden w-2 h-2 rounded-full bg-wine"></span>
+              <span id="listActiveFilterDot" class="hidden min-w-[20px] h-5 px-1.5 items-center justify-center rounded-full bg-wine text-cream text-[10px] font-bold">0</span>
             </button>
           </div>
         </div>
@@ -874,6 +916,56 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
                 <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                 <span>Please select at least one Maslak group to find matches.</span>
               </div>
+
+              <!-- Marital Status Multi-Select Section -->
+              <div class="mt-4 pt-4 border-t border-gold/15">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2.5">
+                  <div>
+                    <h4 class="font-serif text-base font-semibold text-wine">Marital Status Filter</h4>
+                    <p class="text-[11px] text-wine/60">Defaults to target's own marital status. Tick additional options if desired (Same Marital Status ranks higher).</p>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="selectAllMatchingMaritalStatuses()" class="text-[11px] px-2.5 py-1 rounded-lg border border-gold/30 text-wine hover:bg-gold/10 transition font-medium min-h-[32px]">Select All</button>
+                    <button type="button" onclick="resetDefaultMatchingMaritalStatuses()" class="text-[11px] px-2.5 py-1 rounded-lg border border-gold/30 text-gold-lt bg-wine hover:bg-wine/90 transition font-medium min-h-[32px]">Reset Default</button>
+                  </div>
+                </div>
+
+                <!-- Primary Marital Status Box -->
+                <div id="matchPrimaryMaritalContainer" class="p-2.5 sm:p-3 rounded-xl bg-gold/10 border border-gold/30 mb-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input type="checkbox" id="chkPrimaryMarital" class="w-4 h-4 text-wine accent-wine rounded border-gold/40 cursor-pointer shrink-0" onchange="handleMaritalStatusChange()">
+                      <label for="chkPrimaryMarital" class="text-xs sm:text-sm font-semibold text-wine cursor-pointer" id="lblPrimaryMarital">Never Married</label>
+                      <span id="badgePrimaryMarital" class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">Same Marital Status — Ranked First</span>
+                    </div>
+                    <span id="cntPrimaryMarital" class="text-xs text-wine/70 font-medium shrink-0">—</span>
+                  </div>
+                </div>
+
+                <!-- Additional Marital Status Options -->
+                <div id="matchAdditionalMaritalContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <!-- Dynamically generated checkboxes -->
+                </div>
+
+                <div id="matchMaritalWarning" class="hidden mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center gap-2">
+                  <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                  <span>Please select at least one Marital Status option to find matches.</span>
+                </div>
+              </div>
+
+              <!-- Age Flexibility & Compatibility Controls -->
+              <div class="mt-4 pt-3.5 border-t border-gold/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <label for="fltMatchAgeFlexibility" class="text-xs font-semibold text-wine uppercase tracking-wider shrink-0">Age Flexibility:</label>
+                  <select id="fltMatchAgeFlexibility" onchange="handleAgeFlexibilityChange(this.value)" class="text-xs font-semibold bg-[#FAF8F5] border border-gold/30 rounded-xl px-3 py-2 text-wine focus:outline-none focus:border-gold cursor-pointer">
+                    <option value="2" selected>±2 Years (Standard)</option>
+                    <option value="4">±4 Years (Extended)</option>
+                  </select>
+                </div>
+                <div class="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 self-start sm:self-auto">
+                  <span>Height Rule Active: Groom Height ≥ Bride Height</span>
+                </div>
+              </div>
             </div>
 
             <!-- Action Button -->
@@ -901,9 +993,12 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
             <span class="text-xs font-semibold text-wine/60 uppercase">Filter:</span>
             <!-- Status Filter -->
             <select id="fltMatchStatus" onchange="applyMatchingFilters()" class="text-xs bg-[#FAF8F5] border border-gold/30 rounded-xl px-2.5 py-1.5 text-wine focus:outline-none">
-              <option value="All">All Statuses (New + Reviewed)</option>
+              <option value="All">All Active Statuses (Excl. Closed)</option>
               <option value="New">New Only</option>
               <option value="Reviewed">Reviewed Only</option>
+              <option value="Shortlisted">Shortlisted Only</option>
+              <option value="Contacted">Contacted Only</option>
+              <option value="Follow Up">Follow Up Only</option>
             </select>
             <!-- Maslak Filter -->
             <select id="fltMatchMaslakGroup" onchange="applyMatchingFilters()" class="text-xs bg-[#FAF8F5] border border-gold/30 rounded-xl px-2.5 py-1.5 text-wine focus:outline-none">
@@ -912,8 +1007,8 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
             <!-- Preference Filter -->
             <select id="fltMatchPreference" onchange="applyMatchingFilters()" class="text-xs bg-[#FAF8F5] border border-gold/30 rounded-xl px-2.5 py-1.5 text-wine focus:outline-none">
               <option value="All">All Preferences</option>
-              <option value="BOTH_EXACT">Both Preferences Match</option>
-              <option value="FLEXIBLE">Flexible (±2 Yrs)</option>
+              <option value="BOTH_EXACT">Both Preferences Match (Top 5 Eligible)</option>
+              <option id="optMatchPrefFlexible" value="FLEXIBLE">Flexible (±2 Yrs)</option>
               <option value="OUTSIDE">Outside Stated Preference</option>
               <option value="MISSING">Missing / Needs Review</option>
             </select>
@@ -947,10 +1042,10 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
               <div class="w-8 h-8 rounded-xl bg-gold/20 border border-gold text-wine flex items-center justify-center font-bold shrink-0">⭐</div>
               <div>
                 <h3 class="font-serif text-xl font-bold text-wine">Top 5 Recommended Matches</h3>
-                <p class="text-xs text-wine/60">First 5 candidates from complete deterministic ranking (Same Maslak prioritized, closest age gap, mutual preferences).</p>
+                <p class="text-xs text-wine/60">Strict Exact Age Preference matches only (Same Maslak &amp; Marital Status prioritized, closest age gap). Flexible matches appear below.</p>
               </div>
             </div>
-            <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-gold/30 text-wine border border-gold/50 self-start sm:self-auto shrink-0">Primary Recommendations</span>
+            <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-gold/30 text-wine border border-gold/50 self-start sm:self-auto shrink-0">Exact Age Match Only</span>
           </div>
           <div id="matchTop5CardsContainer" class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
             <!-- Top 5 Cards -->
@@ -1281,6 +1376,177 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
       </div>
     </div>
 
+    <!-- FOLLOW-UP TRACKER VIEW (STEP 2: SHARED WHATSAPP PROFILES) -->
+    <div id="view-followups" class="page-view hidden flex flex-col gap-5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="font-serif text-2xl sm:text-3xl font-semibold text-wine">Follow-Up Tracker</h2>
+          <p class="text-xs sm:text-sm text-wine/60 mt-1">Track WhatsApp shared profiles, overdue reminders, candidate responses, and reschedules.</p>
+        </div>
+        <button type="button" onclick="refreshFollowUpsView()" class="w-full sm:w-auto min-h-[44px] px-4 py-2 border border-gold/30 bg-white rounded-xl text-xs sm:text-sm font-semibold text-wine hover:bg-gold/10 transition inline-flex items-center justify-center gap-1.5 shadow-sm shrink-0">
+          <svg class="w-4 h-4 text-wine/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          <span>Refresh Tracker</span>
+        </button>
+      </div>
+
+      <!-- KPI Filter Pills & Search Toolbar -->
+      <div class="bg-white/95 border border-gold/25 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap gap-2" id="followUpFilterBar">
+          <button type="button" data-fu-filter="due_overdue" onclick="setFollowUpTrackerFilter('due_overdue')" class="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-wine text-cream border-wine shadow-sm">
+            Due &amp; Overdue (<span id="fuCountDueOverdue">0</span>)
+          </button>
+          <button type="button" data-fu-filter="overdue" onclick="setFollowUpTrackerFilter('overdue')" class="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-red-50 text-red-800 border-red-200 hover:bg-red-100">
+            Overdue (<span id="fuCountOverdue">0</span>)
+          </button>
+          <button type="button" data-fu-filter="due_today" onclick="setFollowUpTrackerFilter('due_today')" class="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100">
+            Due Today (<span id="fuCountDueToday">0</span>)
+          </button>
+          <button type="button" data-fu-filter="upcoming" onclick="setFollowUpTrackerFilter('upcoming')" class="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100">
+            Upcoming (<span id="fuCountUpcoming">0</span>)
+          </button>
+          <button type="button" data-fu-filter="interested" onclick="setFollowUpTrackerFilter('interested')" class="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100">
+            Interested (<span id="fuCountInterested">0</span>)
+          </button>
+          <button type="button" data-fu-filter="rejected" onclick="setFollowUpTrackerFilter('rejected')" class="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-gray-100 text-gray-800 border-gray-300 hover:bg-gray-200">
+            Rejected (<span id="fuCountRejected">0</span>)
+          </button>
+          <button type="button" data-fu-filter="all" onclick="setFollowUpTrackerFilter('all')" class="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition bg-[#FAF8F5] text-wine border-gold/30 hover:bg-gold/10">
+            All (<span id="fuCountAll">0</span>)
+          </button>
+        </div>
+
+        <div class="relative">
+          <input
+            type="text"
+            id="followUpSearchInput"
+            oninput="filterFollowUpTracker(this.value)"
+            placeholder="Search by Shared Profile, Recipient Name/ID, Phone, or Notes..."
+            autocomplete="off"
+            class="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine placeholder-wine/40 focus:outline-none focus:border-gold focus:bg-white transition"
+          >
+          <svg class="w-4 h-4 text-wine/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        </div>
+      </div>
+
+      <!-- Follow-Up Records Container (Mobile Cards / Desktop Wide Rows) -->
+      <div id="followUpCardsContainer" class="space-y-3">
+        <!-- Rendered dynamically by renderFollowUpTracker() -->
+      </div>
+    </div>
+
+    <!-- PAID ₹99 VIEW -->
+    <div id="view-paid99" class="page-view hidden flex flex-col gap-5">
+      <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-serif text-3xl font-semibold text-wine">Paid ₹99 Candidates</h2>
+            <span id="paid99HeaderCount" class="px-2.5 py-0.5 text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-full">0 Paid</span>
+          </div>
+          <p class="text-sm text-wine/60 mt-1">Tracks candidates who have paid the ₹99 maintenance fee without changing their matchmaking status.</p>
+        </div>
+        <button type="button" onclick="renderPaid99View()" class="min-h-[44px] px-4 py-2 border border-gold/30 bg-white rounded-xl text-xs font-semibold text-wine hover:bg-gold/10 transition flex items-center justify-center gap-1.5 self-start sm:self-auto">
+          <svg class="w-4 h-4 text-wine/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      <div class="bg-white border border-gold/20 rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col sm:flex-row gap-2.5">
+        <div class="relative flex-1">
+          <input
+            type="text"
+            id="paid99SearchInput"
+            oninput="filterPaid99View(this.value)"
+            placeholder="Search paid candidates by Name, Profile ID, Phone, or City..."
+            autocomplete="off"
+            class="w-full min-h-[44px] pl-9 pr-10 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine placeholder-wine/40 focus:outline-none focus:border-gold focus:bg-white transition"
+          >
+          <svg class="w-4 h-4 text-wine/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <button type="button" id="paid99SearchClearBtn" onclick="clearPaid99Search()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-wine/50 hover:text-wine text-sm font-bold" title="Clear search">&times;</button>
+        </div>
+        <select
+          id="paid99StatusFilter"
+          onchange="renderPaid99View()"
+          class="w-full sm:w-48 min-h-[44px] px-3 py-2 text-sm font-medium bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine focus:outline-none focus:border-gold transition cursor-pointer"
+        >
+          <option value="All">Status: All</option>
+          <option value="New">New</option>
+          <option value="Reviewed">Reviewed</option>
+          <option value="Shortlisted">Shortlisted</option>
+          <option value="Contacted">Contacted</option>
+          <option value="Follow Up">Follow Up</option>
+          <option value="Closed">Closed</option>
+          <option value="Nikah Done">Nikah Done</option>
+        </select>
+      </div>
+
+      <div id="paid99CardsContainer" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <!-- Rendered dynamically by renderPaid99View() -->
+      </div>
+    </div>
+
+    <!-- NIKAH DONE VIEW -->
+    <div id="view-nikah-done" class="page-view hidden flex flex-col gap-6">
+      <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-serif text-3xl font-semibold text-wine">Nikah Done 💍</h2>
+            <span id="nikahDoneHeaderCount" class="px-2.5 py-0.5 text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-full">0 Couples</span>
+          </div>
+          <p class="text-sm text-wine/60 mt-1">Blessed marriages completed through Noor-e-Nikah or outside. All Nikah Done profiles are excluded from AI Matching and WhatsApp sharing.</p>
+        </div>
+        <button type="button" onclick="refreshNikahDoneView()" class="min-h-[44px] px-4 py-2 border border-gold/30 bg-white rounded-xl text-xs font-semibold text-wine hover:bg-gold/10 transition flex items-center justify-center gap-1.5 self-start sm:self-auto">
+          <svg class="w-4 h-4 text-wine/70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      <div class="bg-white border border-gold/20 rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col sm:flex-row gap-2.5">
+        <div class="relative flex-1">
+          <input
+            type="text"
+            id="nikahDoneSearchInput"
+            oninput="filterNikahDoneView(this.value)"
+            placeholder="Search married couples or profiles by Name, Profile ID, City, or Phone..."
+            autocomplete="off"
+            class="w-full min-h-[44px] pl-9 pr-10 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine placeholder-wine/40 focus:outline-none focus:border-gold focus:bg-white transition"
+          >
+          <svg class="w-4 h-4 text-wine/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <button type="button" id="nikahDoneSearchClearBtn" onclick="clearNikahDoneSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-wine/50 hover:text-wine text-sm font-bold" title="Clear search">&times;</button>
+        </div>
+        <select
+          id="nikahDoneTypeFilter"
+          onchange="renderNikahDoneView()"
+          class="w-full sm:w-48 min-h-[44px] px-3 py-2 text-sm font-medium bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine focus:outline-none focus:border-gold transition cursor-pointer"
+        >
+          <option value="all">View: All Records</option>
+          <option value="couples">Married Couples Only</option>
+          <option value="standalone">Other Profiles Only</option>
+        </select>
+      </div>
+
+      <!-- Primary: Married Couples (Pair Cards) -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-serif text-xl font-bold text-wine">Married Couples (Pair Cards)</h3>
+          <span id="nikahDoneCouplesBadge" class="px-2.5 py-0.5 text-xs font-bold bg-gold/15 text-wine border border-gold/30 rounded-full">0 Couples</span>
+        </div>
+        <div id="nikahDonePairsContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <!-- Rendered dynamically by renderNikahDoneView() -->
+        </div>
+      </div>
+
+      <!-- Secondary: Other Nikah Done Profiles (outside confirmed pairs) -->
+      <div id="nikahDoneStandaloneSection" class="space-y-3 hidden">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-serif text-xl font-bold text-wine">Other Nikah Done Profiles</h3>
+          <span id="nikahDoneStandaloneBadge" class="px-2.5 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full">0 Profiles</span>
+        </div>
+        <div id="nikahDoneStandaloneContainer" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <!-- Rendered dynamically by renderNikahDoneView() -->
+        </div>
+      </div>
+    </div>
+
   </div>
 </main>
 
@@ -1308,9 +1574,10 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
         <button class="p-2 text-wine/50 hover:text-wine rounded-lg hover:bg-wine/5 transition" onclick="closeFilterModal()" title="Close Filters"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
     </div>
     <div class="p-4 md:p-6 overflow-y-auto space-y-4 text-sm flex-1">
-      <select id="fltGender" class="w-full p-2 border rounded"><option value="All">Gender: All</option><option value="Male">Male</option><option value="Female">Female</option></select>
-      <select id="fltStatus" class="w-full p-2 border rounded"><option value="All">Status: All</option><option value="New">New</option><option value="Reviewed">Reviewed</option><option value="Shortlisted">Shortlisted</option><option value="Contacted">Contacted</option><option value="Follow Up">Follow Up</option><option value="Closed">Closed</option></select>
-      <select id="fltCity" class="w-full p-2 border rounded"></select>
+      <select id="fltGender" class="w-full min-h-[44px] p-2 border rounded"><option value="All">Gender: All</option><option value="Male">Male</option><option value="Female">Female</option></select>
+      <select id="fltStatus" class="w-full min-h-[44px] p-2 border rounded"><option value="All">Status: All</option><option value="New">New</option><option value="Reviewed">Reviewed</option><option value="Shortlisted">Shortlisted</option><option value="Contacted">Contacted</option><option value="Follow Up">Follow Up</option><option value="Closed">Closed</option><option value="Nikah Done">Nikah Done</option></select>
+      <select id="fltPaid99" class="w-full min-h-[44px] p-2 border rounded"><option value="All">Payment (Paid ₹99): All</option><option value="paid">Paid ₹99</option><option value="unpaid">Unpaid</option></select>
+      <select id="fltCity" class="w-full min-h-[44px] p-2 border rounded"></select>
     </div>
     <div class="p-4 border-t flex gap-2">
       <button onclick="clearFilters()" class="flex-1 p-2 border rounded text-sm">Clear</button>
@@ -1398,10 +1665,19 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
         </button>
 
         <!-- Closed -->
-        <button type="button" onclick="selectStatusOption('Closed')" data-status="Closed" class="status-option-btn text-left p-2.5 rounded-xl border border-gold/20 hover:border-gold/60 bg-[#FAF8F5] transition flex items-center justify-between">
+        <button type="button" onclick="selectStatusOption('Closed')" data-status="Closed" class="status-option-btn min-h-[44px] text-left p-2.5 rounded-xl border border-gold/20 hover:border-gold/60 bg-[#FAF8F5] transition flex items-center justify-between">
           <div>
             <div class="text-xs font-bold text-gray-700">Closed</div>
-            <div class="text-[10px] text-wine/50">Archived / Complete</div>
+            <div class="text-[10px] text-wine/50">Archived / Inactive</div>
+          </div>
+          <span class="status-check-icon text-xs text-gold hidden font-bold">✓</span>
+        </button>
+
+        <!-- Nikah Done -->
+        <button type="button" onclick="selectStatusOption('Nikah Done')" data-status="Nikah Done" class="status-option-btn col-span-2 min-h-[44px] text-left p-2.5 rounded-xl border border-emerald-300/70 hover:border-emerald-500 bg-emerald-50/50 transition flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold text-emerald-900">Nikah Done 💍</div>
+            <div class="text-[10px] text-emerald-800/70">Marriage Completed (Excluded from AI Matching &amp; Sharing)</div>
           </div>
           <span class="status-check-icon text-xs text-gold hidden font-bold">✓</span>
         </button>
@@ -1469,50 +1745,139 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
 </div>
 
 <!-- SHARE ON WHATSAPP MODAL -->
-<div id="shareWhatsAppModal" class="fixed inset-0 z-[150] hidden flex items-center justify-center p-4">
+<div id="shareWhatsAppModal" class="fixed inset-0 z-[150] hidden flex items-center justify-center p-2 sm:p-4">
   <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="closeShareModal()"></div>
-  <div class="relative bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gold/20 overflow-hidden animate-scale-up flex flex-col max-h-[90vh]">
-    <div class="flex items-center justify-between pb-3 border-b border-gold/15">
-      <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-full bg-[#25D366]/20 text-[#1E7E34] flex items-center justify-center">
+  <div class="relative bg-white rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border border-gold/20 overflow-hidden animate-scale-up flex flex-col max-h-[94vh] min-w-0">
+    <!-- HEADER -->
+    <div class="flex items-center justify-between gap-2 pb-3 border-b border-gold/15 shrink-0 min-w-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-full bg-[#25D366]/20 text-[#1E7E34] flex items-center justify-center shrink-0">
           <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/></svg>
         </div>
-        <div>
-          <h3 class="font-serif text-lg font-bold text-wine" id="shareModalTitle">Share on WhatsApp</h3>
-          <p class="text-xs text-wine/60" id="shareModalSubtitle">Preview profile details before sharing</p>
+        <div class="min-w-0">
+          <h3 class="font-serif text-base sm:text-lg font-bold text-wine truncate" id="shareModalTitle">Share on WhatsApp</h3>
+          <p class="text-xs text-wine/60 truncate" id="shareModalSubtitle">Preview profile details before sharing</p>
         </div>
       </div>
-      <button onclick="closeShareModal()" class="text-wine/40 hover:text-wine text-xl font-bold">&times;</button>
+      <button type="button" onclick="closeShareModal()" aria-label="Close Share Modal" class="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-wine/50 hover:text-wine hover:bg-wine/5 text-2xl font-bold shrink-0">&times;</button>
     </div>
 
-    <!-- PRIVACY / CONTACT DETAILS TOGGLE -->
-    <div class="mt-4 p-3 bg-[#FAF8F5] border border-gold/20 rounded-xl flex items-center justify-between">
-      <div>
-        <div class="text-xs font-semibold text-wine">Include Contact Details</div>
-        <div class="text-[11px] text-wine/60">Includes Mobile, WhatsApp & Email in shared message</div>
+    <!-- SCROLLABLE MODAL BODY -->
+    <div id="shareModalScrollBody" class="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar space-y-3.5 py-3 pr-0.5 min-w-0">
+      <!-- 1. RECIPIENT MULTI-SELECT DROPDOWN (SINGLE MODE ONLY) -->
+      <div id="shareSingleRecipientSection" class="space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="text-xs font-bold text-wine uppercase tracking-wider">Select Recipients</span>
+            <span id="shareRecipientGenderBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gold/20 text-wine border border-gold/40">Opposite Gender</span>
+          </div>
+          <span id="shareSelectedRecipientBadge" class="text-[11px] font-semibold text-wine/70">0 selected</span>
+        </div>
+
+        <!-- Recipient Search Input -->
+        <div class="relative">
+          <input
+            type="text"
+            id="shareRecipientSearch"
+            oninput="filterShareRecipients(this.value)"
+            placeholder="Search by Name, Profile ID, or Phone..."
+            autocomplete="off"
+            class="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine placeholder-wine/40 focus:outline-none focus:border-gold focus:bg-white transition"
+          >
+          <svg class="w-4 h-4 text-wine/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        </div>
+
+        <!-- Searchable Multi-Select Recipient Checklist -->
+        <div id="shareRecipientList" class="max-h-48 overflow-y-auto divide-y divide-gold/15 border border-gold/25 rounded-xl bg-white custom-scrollbar">
+          <!-- Dynamically populated opposite-gender, non-Closed recipients -->
+        </div>
+
+        <!-- Collapsible External / Unregistered Number Drawer -->
+        <div class="border border-gold/25 rounded-xl bg-[#FAF8F5] overflow-hidden">
+          <button
+            type="button"
+            id="shareExternalToggleBtn"
+            onclick="toggleShareExternalPanel()"
+            aria-expanded="false"
+            class="w-full min-h-[44px] px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-wine hover:bg-gold/10 transition text-left"
+          >
+            <span>+ Send to Other / Unregistered Number</span>
+            <svg id="shareExternalChevron" class="w-4 h-4 text-wine/60 transition-transform duration-200 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="shareExternalPanel" class="hidden px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-gold/15 bg-white">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label for="shareExternalName" class="block text-[11px] font-semibold text-wine/70 mb-1">Recipient Name *</label>
+                <input type="text" id="shareExternalName" placeholder="e.g. Imran Qureshi" class="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine placeholder-wine/40 focus:outline-none focus:border-gold">
+              </div>
+              <div>
+                <label for="shareExternalPhone" class="block text-[11px] font-semibold text-wine/70 mb-1">WhatsApp / Mobile Number *</label>
+                <input type="tel" id="shareExternalPhone" inputmode="numeric" placeholder="10-digit number (e.g. 9820012345)" class="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine placeholder-wine/40 focus:outline-none focus:border-gold">
+              </div>
+            </div>
+            <p id="shareExternalError" class="hidden text-xs text-red-700 font-medium"></p>
+            <button type="button" id="shareExternalAddBtn" onclick="addExternalShareRecipient()" class="w-full sm:w-auto min-h-[44px] px-4 py-2 bg-wine text-cream hover:bg-wine/90 rounded-xl text-xs font-semibold transition">
+              Add External Number to Queue
+            </button>
+          </div>
+        </div>
       </div>
-      <label class="relative inline-flex items-center cursor-pointer">
-        <input type="checkbox" id="shareContactToggle" class="sr-only peer" onchange="toggleShareContactDetails(this.checked)">
-        <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#25D366]"></div>
-      </label>
-    </div>
 
-    <!-- PREVIEW AREA -->
-    <div class="mt-3 flex-1 overflow-y-auto custom-scrollbar">
-      <div class="text-xs font-semibold text-wine/70 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-        <span>Message Preview</span>
-        <span id="shareProfileCountBadge" class="text-[11px] font-normal lowercase bg-wine/10 px-2 py-0.5 rounded-full text-wine">1 profile</span>
+      <!-- 2. PRIVACY / CONTACT DETAILS TOGGLE -->
+      <div class="p-3 bg-[#FAF8F5] border border-gold/20 rounded-xl flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-wine">Include Contact Details</div>
+          <div class="text-[11px] text-wine/60">Includes Mobile, WhatsApp &amp; Email in shared message</div>
+        </div>
+        <label class="relative inline-flex items-center cursor-pointer min-h-[44px] shrink-0">
+          <input type="checkbox" id="shareContactToggle" class="sr-only peer" onchange="toggleShareContactDetails(this.checked)">
+          <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-1/2 after:-translate-y-1/2 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#25D366]"></div>
+        </label>
       </div>
-      <pre id="sharePreviewText" class="p-3.5 bg-[#FAF8F5] border border-gold/20 rounded-xl text-xs text-wine font-mono whitespace-pre-wrap leading-relaxed select-all max-h-64 overflow-y-auto"></pre>
-      <p id="shareMultiNotice" class="text-[11px] text-wine/70 mt-2 hidden italic">Note: For multiple profiles, a consolidated CSV will be generated and shared/downloaded alongside this summary.</p>
+
+      <!-- 3. OPTIONAL SHARE NOTES (SAVED TO share_note COLUMN) -->
+      <div id="shareSingleNotesSection" class="space-y-1">
+        <label for="shareNoteInput" class="block text-xs font-semibold text-wine/80">Notes (Optional)</label>
+        <input
+          type="text"
+          id="shareNoteInput"
+          maxlength="500"
+          placeholder="Optional note (logged with each share, 3-day follow-up set automatically)"
+          class="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine placeholder-wine/40 focus:outline-none focus:border-gold focus:bg-white transition"
+        >
+      </div>
+
+      <!-- 4. ONE-BY-ONE SEND QUEUE LIST (SINGLE MODE ONLY) -->
+      <div id="shareSendQueueSection" class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-wine uppercase tracking-wider">Send Queue</span>
+          <span id="shareQueueCountBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-wine/10 text-wine">0 queued</span>
+        </div>
+        <div id="shareSendQueueList" class="space-y-2">
+          <!-- Selected queue items rendered with Send on WhatsApp / Sent ✅ -->
+        </div>
+      </div>
+
+      <!-- 5. MESSAGE PREVIEW AREA -->
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold text-wine/70 uppercase tracking-wider flex items-center justify-between">
+          <span>Message Preview</span>
+          <span id="shareProfileCountBadge" class="text-[11px] font-normal lowercase bg-wine/10 px-2 py-0.5 rounded-full text-wine">1 profile</span>
+        </div>
+        <pre id="sharePreviewText" class="p-3.5 bg-[#FAF8F5] border border-gold/20 rounded-xl text-xs text-wine font-mono whitespace-pre-wrap break-words leading-relaxed select-all max-h-48 overflow-y-auto custom-scrollbar"></pre>
+        <p id="shareMultiNotice" class="text-[11px] text-wine/70 mt-1 hidden italic">Note: For multiple profiles, a consolidated CSV will be generated and shared/downloaded alongside this summary.</p>
+      </div>
     </div>
 
-    <!-- MODAL ACTIONS -->
-    <div class="mt-4 pt-3 border-t border-gold/15 flex gap-2">
-      <button onclick="closeShareModal()" class="flex-1 py-2.5 px-4 border border-gold/20 rounded-xl text-sm font-medium text-wine/70 hover:bg-gray-50 transition">Cancel</button>
-      <button id="confirmShareWhatsAppBtn" onclick="executeShareWhatsApp()" class="flex-1 py-2.5 px-4 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-xl text-sm font-semibold transition shadow-md inline-flex items-center justify-center gap-2">
-        <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/></svg>
-        <span>Open WhatsApp</span>
+    <!-- MODAL ACTIONS (NON-OVERLAPPING STICKY FOOTER) -->
+    <div class="pt-3 border-t border-gold/15 flex flex-wrap sm:flex-nowrap gap-2 shrink-0 min-w-0">
+      <button type="button" onclick="closeShareModal()" class="flex-1 min-h-[44px] py-2.5 px-3 border border-gold/25 rounded-xl text-xs sm:text-sm font-medium text-wine/80 hover:bg-gray-50 transition">Cancel</button>
+      <button type="button" id="shareCopyMsgBtn" onclick="copyShareWhatsAppMessage()" class="flex-1 min-h-[44px] py-2.5 px-3 border border-gold/40 bg-[#FAF8F5] hover:bg-gold/15 text-wine rounded-xl text-xs sm:text-sm font-semibold transition inline-flex items-center justify-center gap-1.5">
+        <span>Copy Message</span>
+      </button>
+      <button type="button" id="confirmShareWhatsAppBtn" onclick="executeShareWhatsApp()" class="w-full sm:w-auto sm:flex-1 min-h-[44px] py-2.5 px-4 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-xl text-xs sm:text-sm font-semibold transition shadow-md inline-flex items-center justify-center gap-2">
+        <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/></svg>
+        <span id="confirmShareWhatsAppLabel">Open Generic WhatsApp</span>
       </button>
     </div>
   </div>
@@ -1574,6 +1939,55 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
       <button id="singleShortlistConfirmBtn" onclick="confirmShortlistSingleProfile()" disabled class="px-4 py-2 bg-gradient-to-r from-gold to-gold-lt text-wine font-bold rounded-xl text-xs shadow-sm hover:shadow transition disabled:opacity-50 disabled:cursor-not-allowed">
         Add to Shortlist
       </button>
+    </div>
+  </div>
+</div>
+
+<!-- FOLLOW-UP STATUS / RESCHEDULE MODAL (STEP 2) -->
+<div id="followUpUpdateModal" class="fixed inset-0 z-[160] hidden flex items-center justify-center p-2 sm:p-4">
+  <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="closeFollowUpUpdateModal()"></div>
+  <div class="relative bg-white rounded-2xl max-w-md w-full p-4 sm:p-6 shadow-2xl border border-gold/25 overflow-hidden animate-scale-up flex flex-col max-h-[92vh] min-w-0">
+    <div class="flex items-center justify-between gap-2 pb-3 border-b border-gold/15 shrink-0">
+      <div class="min-w-0">
+        <h3 class="font-serif text-lg sm:text-xl font-bold text-wine">Update Share Follow-Up</h3>
+        <p id="fuModalSubtitle" class="text-xs text-wine/65 truncate mt-0.5">—</p>
+      </div>
+      <button type="button" onclick="closeFollowUpUpdateModal()" aria-label="Close Update Modal" class="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-wine/50 hover:text-wine hover:bg-wine/5 text-2xl font-bold shrink-0">&times;</button>
+    </div>
+
+    <div class="py-4 space-y-4 overflow-y-auto custom-scrollbar flex-1 min-w-0">
+      <div>
+        <label for="fuEditStatus" class="block text-xs font-bold text-wine uppercase tracking-wider mb-1.5">Status</label>
+        <select id="fuEditStatus" class="w-full min-h-[44px] px-3 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine focus:outline-none focus:border-gold">
+          <option value="Sent">Sent</option>
+          <option value="Follow-Up">Follow-Up</option>
+          <option value="Interested">Interested</option>
+          <option value="Rejected">Rejected</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="fuEditDate" class="block text-xs font-bold text-wine uppercase tracking-wider mb-1.5">Next Follow-Up Date</label>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input type="date" id="fuEditDate" class="flex-1 min-h-[44px] px-3 py-2 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine focus:outline-none focus:border-gold">
+          <div class="flex gap-2 shrink-0">
+            <button type="button" onclick="setFollowUpModalQuickDays(3)" class="flex-1 sm:flex-initial min-h-[44px] px-3 py-2 text-xs font-semibold rounded-xl border border-gold/35 bg-[#FAF8F5] hover:bg-gold/15 text-wine transition">+3 Days</button>
+            <button type="button" onclick="setFollowUpModalQuickDays(7)" class="flex-1 sm:flex-initial min-h-[44px] px-3 py-2 text-xs font-semibold rounded-xl border border-gold/35 bg-[#FAF8F5] hover:bg-gold/15 text-wine transition">+7 Days</button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label for="fuEditNote" class="block text-xs font-bold text-wine uppercase tracking-wider mb-1.5">Notes</label>
+        <textarea id="fuEditNote" rows="3" maxlength="500" placeholder="Add follow-up notes..." class="w-full px-3 py-2.5 text-sm bg-[#FAF8F5] border border-gold/30 rounded-xl text-wine placeholder-wine/40 focus:outline-none focus:border-gold focus:bg-white transition"></textarea>
+      </div>
+
+      <p id="fuEditError" class="hidden text-xs text-red-700 font-medium bg-red-50 border border-red-200 rounded-xl px-3 py-2"></p>
+    </div>
+
+    <div class="pt-3 border-t border-gold/15 flex gap-2 shrink-0">
+      <button type="button" onclick="closeFollowUpUpdateModal()" class="flex-1 min-h-[44px] py-2.5 px-4 border border-gold/25 rounded-xl text-xs sm:text-sm font-medium text-wine/80 hover:bg-gray-50 transition">Cancel</button>
+      <button type="button" id="fuEditSaveBtn" onclick="saveFollowUpUpdate()" class="flex-1 min-h-[44px] py-2.5 px-4 bg-wine hover:bg-wine/90 text-cream rounded-xl text-xs sm:text-sm font-semibold transition shadow-sm">Save Update</button>
     </div>
   </div>
 </div>

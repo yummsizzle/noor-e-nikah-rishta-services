@@ -943,6 +943,81 @@ function initSidebarController() {
 window.initSidebarController = initSidebarController;
 initSidebarController();
 
+// =========================================================================
+// ADMIN NIGHT MODE / DARK MODE CONTROLLER (Admin Panel Only)
+// =========================================================================
+const ADMIN_THEME_STORAGE_KEY = 'noorAdminTheme';
+
+function applyAdminTheme(theme, persist = true) {
+    const isDark = theme === 'dark';
+    if (document.documentElement && document.documentElement.classList) {
+        document.documentElement.classList.toggle('admin-dark', isDark);
+    }
+
+    const meta = document.getElementById('adminThemeColorMeta');
+    if (meta) meta.setAttribute('content', isDark ? '#0E1014' : '#FAF8F5');
+
+    const btn = document.getElementById('themeToggleBtn');
+    const moon = document.getElementById('themeToggleIconMoon');
+    const sun = document.getElementById('themeToggleIconSun');
+    const label = document.getElementById('themeToggleLabel');
+    const labelShort = document.getElementById('themeToggleLabelShort');
+
+    if (moon) moon.classList.toggle('hidden', isDark);
+    if (sun) sun.classList.toggle('hidden', !isDark);
+    if (label) label.textContent = isDark ? 'Light Mode' : 'Night Mode';
+    if (labelShort) labelShort.textContent = isDark ? 'Light' : 'Night';
+    if (btn) {
+        const nextLabel = isDark ? 'Switch to Light Mode' : 'Switch to Night Mode';
+        btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+        btn.setAttribute('aria-label', nextLabel);
+        btn.setAttribute('title', nextLabel);
+    }
+
+    if (persist) {
+        try {
+            localStorage.setItem(ADMIN_THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+        } catch (e) {}
+    }
+}
+
+function toggleAdminTheme() {
+    const hasDark = !!(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('admin-dark'));
+    const next = hasDark ? 'light' : 'dark';
+    applyAdminTheme(next, true);
+}
+
+function initAdminTheme() {
+    let isDark = !!(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('admin-dark'));
+    try {
+        const saved = localStorage.getItem(ADMIN_THEME_STORAGE_KEY);
+        if (saved === 'dark') isDark = true;
+        else if (saved === 'light') isDark = false;
+    } catch (e) {}
+
+    applyAdminTheme(isDark ? 'dark' : 'light', false);
+
+    const btn = document.getElementById('themeToggleBtn');
+    if (btn && !btn.dataset.themeBound) {
+        btn.dataset.themeBound = 'true';
+        btn.addEventListener('click', toggleAdminTheme);
+    }
+
+    if (!window._adminThemeStorageBound) {
+        window._adminThemeStorageBound = true;
+        window.addEventListener('storage', (e) => {
+            if (e.key === ADMIN_THEME_STORAGE_KEY) {
+                applyAdminTheme(e.newValue === 'dark' ? 'dark' : 'light', false);
+            }
+        });
+    }
+}
+
+window.applyAdminTheme = applyAdminTheme;
+window.toggleAdminTheme = toggleAdminTheme;
+window.initAdminTheme = initAdminTheme;
+initAdminTheme();
+
 initDeleteQueryModalListeners();
 
 function navigate(view, updateHash = true) {

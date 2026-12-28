@@ -3,8 +3,24 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#FAF8F5" id="adminThemeColorMeta" />
 <title>Admin Dashboard | Noor-E-Nikah</title>
 <link rel="icon" type="image/png" href="/assets/favicon.png" />
+<script>
+/* Zero-flash Admin Night Mode bootstrap (runs before Tailwind & first paint) */
+(function () {
+  try {
+    if (localStorage.getItem('noorAdminTheme') === 'dark') {
+      document.documentElement.classList.add('admin-dark');
+      var m = document.getElementById('adminThemeColorMeta');
+      if (m) m.setAttribute('content', '#0E1014');
+    }
+  } catch (e) {}
+})();
+</script>
+<style id="adminCriticalDarkBg">
+  html.admin-dark, html.admin-dark body { background-color: #0E1014; color: #F1F5F9; color-scheme: dark; }
+</style>
 <script src="https://cdn.tailwindcss.com"></script>
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Cormorant+Garamond:wght@400;600&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
 <script>
@@ -156,6 +172,641 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
       display: inline-block !important;
     }
   }
+
+  /* =====================================================================
+     LUXURY EYE-FRIENDLY NIGHT MODE (html.admin-dark) — ADMIN PANEL ONLY
+     Light mode remains 100% untouched when html.admin-dark is absent.
+     ===================================================================== */
+  :root {
+    --nn-dm-bg: #0E1014;
+    --nn-dm-surface: #181B22;
+    --nn-dm-surface-elev: #1E222B;
+    --nn-dm-surface-soft: #12151C;
+    --nn-dm-header: #14171E;
+    --nn-dm-sidebar: #1B0D12;
+    --nn-dm-sidebar-foot: #13080C;
+    --nn-dm-border: #2A303C;
+    --nn-dm-border-input: #333A48;
+    --nn-dm-border-gold: rgba(212, 175, 55, 0.28);
+    --nn-dm-text: #F1F5F9;
+    --nn-dm-text-secondary: #CBD5E1;
+    --nn-dm-text-muted: #9CA3AF;
+    --nn-dm-gold: #D4AF37;
+    --nn-dm-gold-lt: #E2C275;
+    --nn-dm-wine-btn: #7A1F38;
+    --nn-dm-wine-btn-hover: #8F2542;
+    --nn-dm-hover: #252A36;
+  }
+
+  html.admin-dark {
+    color-scheme: dark;
+    background-color: var(--nn-dm-bg);
+  }
+  html.admin-dark body,
+  html.admin-dark #mainScrollArea {
+    background-color: var(--nn-dm-bg);
+    color: var(--nn-dm-text);
+  }
+
+  /* Scrollbars */
+  html.admin-dark ::-webkit-scrollbar-track { background: var(--nn-dm-surface-soft); }
+  html.admin-dark ::-webkit-scrollbar-thumb { background: #3A4252; border-radius: 10px; }
+  html.admin-dark ::-webkit-scrollbar-thumb:hover { background: var(--nn-dm-gold); }
+  html.admin-dark .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.28); }
+  html.admin-dark .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(212, 175, 55, 0.55); }
+
+  /* Auth & Login screens */
+  html.admin-dark #authLoadingScreen,
+  html.admin-dark #loginScreen {
+    background: linear-gradient(135deg, #1B0D12, #0E1014) !important;
+  }
+  html.admin-dark #loginScreen > div {
+    background-color: var(--nn-dm-surface);
+    border-color: var(--nn-dm-border-gold);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Sidebar (deep rich maroon-charcoal preserving luxury identity) */
+  html.admin-dark #sidebar {
+    background-color: var(--nn-dm-sidebar);
+    border-right-color: var(--nn-dm-border-gold);
+    color: var(--nn-dm-text);
+  }
+  html.admin-dark #sidebar .bg-\[\#430D1C\]\/50 {
+    background-color: var(--nn-dm-sidebar-foot);
+  }
+  html.admin-dark #sidebar .nav-link:not(.active-nav-link) {
+    color: #D8DEE9;
+    border-color: transparent;
+  }
+  html.admin-dark #sidebar .nav-link:not(.active-nav-link):hover {
+    background-color: rgba(255, 255, 255, 0.07);
+    color: #FFFFFF;
+  }
+  html.admin-dark #sidebar .nav-link.active-nav-link {
+    background: rgba(138, 35, 64, 0.45) !important;
+    border: 1px solid rgba(212, 175, 55, 0.45) !important;
+    color: #FDE68A !important;
+  }
+  html.admin-dark #sidebar .nav-link.active-nav-link svg {
+    color: var(--nn-dm-gold-lt) !important;
+  }
+  html.admin-dark #sidebar .sidebar-tooltip {
+    background: #14090D;
+    color: #F1F5F9;
+    border-color: rgba(212, 175, 55, 0.4);
+  }
+  html.admin-dark #sidebar .sidebar-tooltip::before {
+    border-color: transparent #14090D transparent transparent;
+  }
+  html.admin-dark #logoutBtn {
+    background-color: rgba(122, 31, 56, 0.42);
+    border-color: rgba(212, 175, 55, 0.30);
+    color: #F1F5F9;
+  }
+  html.admin-dark #logoutBtn:hover {
+    background-color: rgba(143, 37, 66, 0.62);
+    color: #FFFFFF;
+  }
+  html.admin-dark #sidebarOverlay {
+    background-color: rgba(0, 0, 0, 0.72);
+  }
+
+  /* Header & Theme Toggle Button */
+  html.admin-dark header {
+    background-color: var(--nn-dm-header);
+    border-bottom-color: var(--nn-dm-border);
+  }
+  #themeToggleBtn {
+    background-color: #FAF8F5;
+    border: 1px solid rgba(201, 162, 39, 0.35);
+    color: #5B1226;
+  }
+  #themeToggleBtn:hover {
+    background-color: #F3ECE0;
+    border-color: rgba(201, 162, 39, 0.65);
+  }
+  html.admin-dark #themeToggleBtn {
+    background-color: #1E222B;
+    border: 1px solid rgba(212, 175, 55, 0.42);
+    color: #FDE68A;
+  }
+  html.admin-dark #themeToggleBtn:hover {
+    background-color: #272C38;
+    border-color: #E2C275;
+    color: #FFFFFF;
+  }
+
+  /* Brand button & glass card */
+  html.admin-dark .btn-wine {
+    background: linear-gradient(135deg, #8A2340, #5E1428);
+    color: #F8FAFC;
+    border: 1px solid rgba(212, 175, 55, 0.25);
+  }
+  html.admin-dark .btn-wine:hover {
+    background: linear-gradient(135deg, #9C294A, #711A32);
+  }
+  html.admin-dark .glass-card {
+    background-color: var(--nn-dm-surface);
+    border-color: var(--nn-dm-border);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.36);
+  }
+
+  /* Light / Neutral Surface Overrides */
+  html.admin-dark .bg-ivory { background-color: var(--nn-dm-bg); }
+  html.admin-dark #profileModal > div.bg-ivory,
+  html.admin-dark #bothProfilesModal > div.bg-ivory {
+    background-color: var(--nn-dm-surface);
+    border-color: var(--nn-dm-border-gold);
+  }
+  html.admin-dark #tempDialog > div.bg-ivory {
+    background-color: var(--nn-dm-surface-elev);
+    border-color: var(--nn-dm-border-gold);
+  }
+  html.admin-dark .bg-white,
+  html.admin-dark .bg-white\/95,
+  html.admin-dark .bg-white\/90,
+  html.admin-dark .bg-white\/80,
+  html.admin-dark .sm\:bg-white,
+  html.admin-dark .md\:bg-white {
+    background-color: var(--nn-dm-surface);
+  }
+  html.admin-dark .bg-white\/60 {
+    background-color: rgba(30, 34, 43, 0.8);
+  }
+  html.admin-dark .bg-white\/5 { background-color: rgba(255, 255, 255, 0.05); }
+  html.admin-dark .bg-white\/10 { background-color: rgba(255, 255, 255, 0.09); }
+  html.admin-dark .bg-white\/20 { background-color: rgba(255, 255, 255, 0.16); }
+
+  html.admin-dark .bg-\[\#FAF8F5\],
+  html.admin-dark .bg-\[\#FAF8F5\]\/50,
+  html.admin-dark .bg-\[\#FAF8F5\]\/40 {
+    background-color: var(--nn-dm-surface-soft);
+  }
+  html.admin-dark .bg-cream\/20 {
+    background-color: var(--nn-dm-surface-soft);
+  }
+  html.admin-dark .bg-gray-50 { background-color: var(--nn-dm-surface-elev); }
+  html.admin-dark .bg-gray-100 { background-color: #252A36; }
+  html.admin-dark .bg-gray-200 { background-color: #333A48; }
+  html.admin-dark .bg-stone-100 { background-color: #262A34; }
+
+  /* Subtle Wine & Gold Translucent Washes */
+  html.admin-dark .bg-wine { background-color: var(--nn-dm-wine-btn); }
+  html.admin-dark .bg-wine\/5 { background-color: rgba(212, 175, 55, 0.07); }
+  html.admin-dark .bg-wine\/10 { background-color: rgba(138, 35, 64, 0.28); }
+  html.admin-dark .bg-wine\/30 { background-color: rgba(122, 31, 56, 0.42); }
+  html.admin-dark .bg-burg { background-color: #6B1A32; }
+  html.admin-dark .bg-burg\/50 { background-color: rgba(138, 35, 64, 0.42); }
+  html.admin-dark .bg-burg\/80 { background-color: rgba(138, 35, 64, 0.72); }
+
+  html.admin-dark .bg-gold\/5 { background-color: rgba(212, 175, 55, 0.07); }
+  html.admin-dark .bg-gold\/10 { background-color: rgba(212, 175, 55, 0.12); }
+  html.admin-dark .bg-gold\/15 { background-color: rgba(212, 175, 55, 0.16); }
+  html.admin-dark .bg-gold\/20 { background-color: rgba(212, 175, 55, 0.20); }
+  html.admin-dark .bg-gold\/30 { background-color: rgba(212, 175, 55, 0.24); }
+  html.admin-dark .bg-gold\/40 { background-color: rgba(212, 175, 55, 0.28); }
+  html.admin-dark .bg-gold\/50 { background-color: rgba(212, 175, 55, 0.32); }
+  html.admin-dark .bg-gold-lt\/40 { background-color: rgba(226, 194, 117, 0.42); }
+  html.admin-dark .bg-gold { background-color: var(--nn-dm-gold); color: #1B0A10; }
+
+  /* Solid Action Colors (high-contrast >= 4.5:1 with crisp white text) */
+  html.admin-dark .bg-\[\#25D366\] { background-color: #15803D; color: #FFFFFF; }
+  html.admin-dark .bg-\[\#25D366\]\/10 { background-color: rgba(37, 211, 102, 0.15); }
+  html.admin-dark .bg-\[\#25D366\]\/20 { background-color: rgba(37, 211, 102, 0.22); }
+  html.admin-dark .bg-\[\#C9436B\] { background-color: #B22E56; color: #FFFFFF; }
+  html.admin-dark .bg-emerald-600,
+  html.admin-dark .bg-emerald-600\/90 { background-color: #047857; color: #FFFFFF; }
+  html.admin-dark .bg-emerald-500 { background-color: #059669; color: #FFFFFF; }
+  html.admin-dark .bg-emerald-500\/20 { background-color: rgba(16, 185, 129, 0.20); }
+  html.admin-dark .bg-green-600\/90 { background-color: #15803D; color: #FFFFFF; }
+  html.admin-dark .bg-red-600 { background-color: #DC2626; color: #FFFFFF; }
+  html.admin-dark .bg-red-900 { background-color: #5C151B; color: #FECACA; }
+  html.admin-dark .bg-\[\#320A16\] { background-color: #241018; }
+  html.admin-dark .bg-\[\#320A16\]\/60 { background-color: rgba(4, 6, 10, 0.72); }
+  html.admin-dark .bg-\[\#320A16\]\/70 { background-color: rgba(4, 6, 10, 0.78); }
+  html.admin-dark .bg-black\/50 { background-color: rgba(0, 0, 0, 0.70); }
+  html.admin-dark .bg-black\/60 { background-color: rgba(0, 0, 0, 0.76); }
+  html.admin-dark .bg-\[\#422006\] { background-color: #381F06; }
+
+  /* WhatsApp Toggle Switch Track & Knob */
+  html.admin-dark #shareContactToggle + div {
+    background-color: #333A48;
+  }
+  html.admin-dark #shareContactToggle:checked + div {
+    background-color: #16A34A;
+  }
+  html.admin-dark .after\:bg-white::after {
+    background-color: #F1F5F9;
+  }
+  html.admin-dark .after\:border-gray-300::after {
+    border-color: #64748B;
+  }
+  html.admin-dark .peer:checked ~ .peer-checked\:bg-\[\#25D366\] {
+    background-color: #16A34A;
+  }
+  html.admin-dark .peer:checked ~ .peer-checked\:after\:border-white::after {
+    border-color: #F1F5F9;
+  }
+
+  /* Pastel Status / Badge / Alert Tints -> Translucent Dark Tints */
+  html.admin-dark .bg-red-50 { background-color: rgba(185, 28, 28, 0.18); }
+  html.admin-dark .bg-red-100 { background-color: rgba(185, 28, 28, 0.28); }
+  html.admin-dark .bg-amber-50,
+  html.admin-dark .bg-amber-50\/60 { background-color: rgba(180, 83, 9, 0.20); }
+  html.admin-dark .bg-amber-100 { background-color: rgba(180, 83, 9, 0.30); }
+  html.admin-dark .bg-yellow-50,
+  html.admin-dark .bg-yellow-50\/50 { background-color: rgba(161, 98, 7, 0.20); }
+  html.admin-dark .bg-yellow-100 { background-color: rgba(161, 98, 7, 0.30); }
+  html.admin-dark .bg-orange-100 { background-color: rgba(194, 65, 12, 0.28); }
+  html.admin-dark .bg-green-50 { background-color: rgba(21, 128, 61, 0.20); }
+  html.admin-dark .bg-green-100 { background-color: rgba(21, 128, 61, 0.28); }
+  html.admin-dark .bg-emerald-50,
+  html.admin-dark .bg-emerald-50\/40,
+  html.admin-dark .bg-emerald-50\/50 { background-color: rgba(4, 120, 87, 0.20); }
+  html.admin-dark .bg-emerald-100 { background-color: rgba(4, 120, 87, 0.30); }
+  html.admin-dark .bg-teal-50 { background-color: rgba(15, 118, 110, 0.20); }
+  html.admin-dark .bg-teal-100 { background-color: rgba(15, 118, 110, 0.30); }
+  html.admin-dark .bg-blue-50,
+  html.admin-dark .bg-blue-50\/50,
+  html.admin-dark .bg-blue-50\/70 { background-color: rgba(29, 78, 216, 0.20); }
+  html.admin-dark .bg-blue-100,
+  html.admin-dark .bg-blue-100\/70 { background-color: rgba(29, 78, 216, 0.28); }
+  html.admin-dark .bg-indigo-50\/50 { background-color: rgba(67, 56, 202, 0.22); }
+  html.admin-dark .bg-indigo-100 { background-color: rgba(67, 56, 202, 0.30); }
+  html.admin-dark .bg-purple-50,
+  html.admin-dark .bg-purple-50\/50 { background-color: rgba(109, 40, 217, 0.22); }
+  html.admin-dark .bg-purple-100 { background-color: rgba(109, 40, 217, 0.30); }
+  html.admin-dark .bg-pink-50,
+  html.admin-dark .bg-pink-50\/50,
+  html.admin-dark .bg-pink-50\/70 { background-color: rgba(157, 23, 77, 0.22); }
+  html.admin-dark .bg-pink-100,
+  html.admin-dark .bg-pink-100\/70 { background-color: rgba(157, 23, 77, 0.30); }
+
+  /* Gradients */
+  html.admin-dark #topFollowUpAlertBanner,
+  html.admin-dark .bg-gradient-to-r.from-red-50.via-amber-50.to-white {
+    background-image: linear-gradient(to right, rgba(127, 29, 29, 0.44), rgba(120, 53, 15, 0.32), #181B22) !important;
+    border-color: rgba(248, 113, 113, 0.38);
+  }
+  html.admin-dark #matchTop5Section,
+  html.admin-dark .bg-gradient-to-br.from-gold\/15.via-\[\#FAF8F5\].to-white {
+    background-image: linear-gradient(135deg, rgba(212, 175, 55, 0.14), #1A1E27, #181B22) !important;
+    border-color: rgba(212, 175, 55, 0.38);
+  }
+  html.admin-dark .bg-gradient-to-br.from-\[\#FAF8F5\].to-white {
+    background-image: linear-gradient(135deg, #1E222B, #161920) !important;
+  }
+  html.admin-dark .bg-gradient-to-br.from-pink-50\/50.to-white {
+    background-image: linear-gradient(135deg, rgba(157, 23, 77, 0.24), #181B22) !important;
+  }
+  html.admin-dark .bg-gradient-to-br.from-blue-50\/50.to-white {
+    background-image: linear-gradient(135deg, rgba(30, 64, 175, 0.24), #181B22) !important;
+  }
+  html.admin-dark .bg-gradient-to-r.from-blue-50\/70.via-emerald-50\/60.to-pink-50\/70 {
+    background-image: linear-gradient(to right, rgba(30, 64, 175, 0.28), rgba(6, 95, 70, 0.30), rgba(157, 23, 77, 0.28)) !important;
+  }
+  html.admin-dark .bg-gradient-to-br.from-wine.to-burg {
+    background-image: linear-gradient(135deg, #7A1F38, #4A1121) !important;
+  }
+  html.admin-dark .bg-gradient-to-r.from-gold.to-gold-lt {
+    background-image: linear-gradient(to right, #C9A227, #E2C275) !important;
+    color: #1B0A10 !important;
+  }
+  html.admin-dark .bg-gradient-to-r.from-gold.to-gold-lt:hover {
+    background-image: linear-gradient(to right, #E2C275, #C9A227) !important;
+    color: #1B0A10 !important;
+  }
+  html.admin-dark .bg-gradient-to-r.from-gold.to-gold-lt *,
+  html.admin-dark .bg-gradient-to-r.from-gold.to-gold-lt svg {
+    color: #1B0A10 !important;
+  }
+
+  /* Primary, Secondary & Muted Text Overrides */
+  html.admin-dark .text-wine { color: var(--nn-dm-text); }
+  html.admin-dark .text-wine\/90,
+  html.admin-dark .text-wine\/85,
+  html.admin-dark .text-wine\/80 { color: #E2E8F0; }
+  html.admin-dark .text-wine\/75,
+  html.admin-dark .text-wine\/70,
+  html.admin-dark .text-wine\/65,
+  html.admin-dark .text-wine\/60 { color: var(--nn-dm-text-secondary); }
+  html.admin-dark .text-wine\/55,
+  html.admin-dark .text-wine\/50,
+  html.admin-dark .text-wine\/45,
+  html.admin-dark .text-wine\/40,
+  html.admin-dark .text-wine\/30 { color: #A6B0BF; }
+  html.admin-dark .text-burg { color: var(--nn-dm-gold-lt); }
+
+  html.admin-dark .text-cream { color: #F8FAFC; }
+  html.admin-dark .text-cream\/80 { color: #E2E8F0; }
+  html.admin-dark .text-cream\/70,
+  html.admin-dark .text-cream\/60 { color: #CBD5E1; }
+  html.admin-dark .text-cream\/40 { color: #B4BECB; }
+
+  html.admin-dark .text-gold { color: var(--nn-dm-gold); }
+  html.admin-dark .text-gold-lt { color: var(--nn-dm-gold-lt); }
+  html.admin-dark .text-gold-lt\/50 { color: rgba(226, 194, 117, 0.78); }
+  html.admin-dark .text-gold\/40 { color: rgba(212, 175, 55, 0.72); }
+  html.admin-dark .text-gold-dk { color: var(--nn-dm-gold-lt); }
+  html.admin-dark .text-\[\#D4AF37\] { color: #E2C275; }
+  html.admin-dark .text-\[\#FDE68A\] { color: #FDE68A; }
+
+  /* Preserve dark ink strictly on solid bright gold buttons/badges */
+  html.admin-dark .bg-gold.text-wine,
+  html.admin-dark button.bg-gold,
+  html.admin-dark .bg-gold-lt.text-wine {
+    color: #1B0A10 !important;
+  }
+
+  /* Neutral Grays & Stones */
+  html.admin-dark .text-gray-800,
+  html.admin-dark .text-gray-700,
+  html.admin-dark .text-stone-700 { color: #E2E8F0; }
+  html.admin-dark .text-gray-600 { color: #CBD5E1; }
+  html.admin-dark .text-gray-500,
+  html.admin-dark .text-gray-400,
+  html.admin-dark .text-gray-300 { color: #A6B0BF; }
+
+  /* Bright High-Contrast Semantic Texts on Dark Tints */
+  html.admin-dark .text-red-800,
+  html.admin-dark .text-red-700,
+  html.admin-dark .text-red-600,
+  html.admin-dark .text-red-300 { color: #FCA5A5; }
+  html.admin-dark .text-\[\#C9436B\] { color: #FDA4AF; }
+  html.admin-dark .text-rose-900 { color: #FECDD3; }
+  html.admin-dark .text-pink-900,
+  html.admin-dark .text-pink-800,
+  html.admin-dark .text-pink-700 { color: #F9A8D4; }
+  html.admin-dark .text-amber-900,
+  html.admin-dark .text-amber-800,
+  html.admin-dark .text-amber-700,
+  html.admin-dark .text-amber-600 { color: #FDE68A; }
+  html.admin-dark .text-yellow-800,
+  html.admin-dark .text-yellow-700 { color: #FDE047; }
+  html.admin-dark .text-orange-800 { color: #FDBA74; }
+  html.admin-dark .text-green-800,
+  html.admin-dark .text-green-700,
+  html.admin-dark .text-emerald-900,
+  html.admin-dark .text-emerald-800,
+  html.admin-dark .text-emerald-800\/70,
+  html.admin-dark .text-emerald-700,
+  html.admin-dark .text-emerald-600,
+  html.admin-dark .text-emerald-300 { color: #86EFAC; }
+  html.admin-dark .text-\[\#1E7E34\],
+  html.admin-dark .text-\[\#1E7E34\]\/60 { color: #86EFAC; }
+  html.admin-dark .text-\[\#25D366\] { color: #4ADE80; }
+  html.admin-dark .text-teal-800 { color: #5EEAD4; }
+  html.admin-dark .text-blue-900,
+  html.admin-dark .text-blue-800,
+  html.admin-dark .text-blue-700 { color: #93C5FD; }
+  html.admin-dark .text-indigo-900,
+  html.admin-dark .text-indigo-800 { color: #A5B4FC; }
+  html.admin-dark .text-purple-900,
+  html.admin-dark .text-purple-800,
+  html.admin-dark .text-purple-700 { color: #D8B4FE; }
+
+  /* Preserve crisp white on solid high-saturation buttons/badges */
+  html.admin-dark .bg-red-600.text-white,
+  html.admin-dark .bg-emerald-600.text-white,
+  html.admin-dark .bg-emerald-600\/90.text-white,
+  html.admin-dark .bg-green-600\/90.text-white,
+  html.admin-dark .bg-\[\#25D366\].text-white,
+  html.admin-dark .bg-\[\#C9436B\].text-white,
+  html.admin-dark .bg-wine.text-white,
+  html.admin-dark .bg-wine.text-cream,
+  html.admin-dark #navFollowUpsRedBadge,
+  html.admin-dark #navNikahDoneBadge,
+  html.admin-dark #navPaid99Badge {
+    color: #FFFFFF !important;
+  }
+
+  /* Borders & Dividers */
+  html.admin-dark .border-gold\/5,
+  html.admin-dark .border-gold\/10,
+  html.admin-dark .border-gold\/15,
+  html.admin-dark .border-gold\/20 { border-color: var(--nn-dm-border); }
+  html.admin-dark .border-gold\/25,
+  html.admin-dark .border-gold\/30,
+  html.admin-dark .border-gold\/35,
+  html.admin-dark .border-gold\/40,
+  html.admin-dark .border-gold\/50 { border-color: var(--nn-dm-border-gold); }
+  html.admin-dark .border-gold { border-color: var(--nn-dm-gold); }
+  html.admin-dark .border-gray-200,
+  html.admin-dark .border-gray-300,
+  html.admin-dark .border-stone-200 { border-color: var(--nn-dm-border-input); }
+  html.admin-dark .border-white { border-color: var(--nn-dm-surface); }
+  html.admin-dark .border-wine { border-color: var(--nn-dm-gold-lt); }
+  html.admin-dark .border-wine\/20,
+  html.admin-dark .border-wine\/50 { border-color: var(--nn-dm-border-gold); }
+
+  html.admin-dark .border-red-200,
+  html.admin-dark .border-red-200\/70,
+  html.admin-dark .border-red-300 { border-color: rgba(248, 113, 113, 0.36); }
+  html.admin-dark .border-red-500 { border-color: rgba(248, 113, 113, 0.6); }
+  html.admin-dark .border-\[\#C9436B\]\/20 { border-color: rgba(251, 113, 133, 0.35); }
+  html.admin-dark .border-\[\#25D366\]\/30 { border-color: rgba(74, 222, 128, 0.35); }
+  html.admin-dark .border-amber-200,
+  html.admin-dark .border-amber-200\/80,
+  html.admin-dark .border-amber-300,
+  html.admin-dark .border-amber-400,
+  html.admin-dark .border-amber-500\/50 { border-color: rgba(251, 191, 36, 0.36); }
+  html.admin-dark .border-yellow-100\/50,
+  html.admin-dark .border-yellow-200 { border-color: rgba(250, 204, 21, 0.32); }
+  html.admin-dark .border-orange-300 { border-color: rgba(251, 146, 60, 0.38); }
+  html.admin-dark .border-green-200,
+  html.admin-dark .border-emerald-100,
+  html.admin-dark .border-emerald-200,
+  html.admin-dark .border-emerald-200\/70,
+  html.admin-dark .border-emerald-200\/80,
+  html.admin-dark .border-emerald-300,
+  html.admin-dark .border-emerald-300\/70,
+  html.admin-dark .border-emerald-300\/80,
+  html.admin-dark .border-emerald-400,
+  html.admin-dark .border-emerald-400\/30 { border-color: rgba(52, 211, 153, 0.35); }
+  html.admin-dark .border-teal-200,
+  html.admin-dark .border-teal-300 { border-color: rgba(45, 212, 191, 0.35); }
+  html.admin-dark .border-blue-200,
+  html.admin-dark .border-blue-200\/60 { border-color: rgba(96, 165, 250, 0.35); }
+  html.admin-dark .border-indigo-200 { border-color: rgba(129, 140, 248, 0.35); }
+  html.admin-dark .border-purple-100,
+  html.admin-dark .border-purple-200,
+  html.admin-dark .border-purple-300 { border-color: rgba(192, 132, 252, 0.35); }
+  html.admin-dark .border-pink-200,
+  html.admin-dark .border-pink-200\/60 { border-color: rgba(244, 114, 182, 0.35); }
+
+  html.admin-dark .divide-gold\/5 > :not([hidden]) ~ :not([hidden]),
+  html.admin-dark .divide-gold\/10 > :not([hidden]) ~ :not([hidden]),
+  html.admin-dark .divide-gold\/15 > :not([hidden]) ~ :not([hidden]) {
+    border-color: var(--nn-dm-border);
+  }
+
+  /* Native Inputs, Selects, Options, Textareas, Date Pickers & Checkboxes */
+  html.admin-dark input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  html.admin-dark select,
+  html.admin-dark textarea {
+    background-color: var(--nn-dm-surface-soft);
+    color: var(--nn-dm-text);
+    border-color: var(--nn-dm-border-input);
+  }
+  html.admin-dark input#matchProfileSearchInput {
+    background-color: transparent !important;
+    border-color: transparent !important;
+  }
+  html.admin-dark input::placeholder,
+  html.admin-dark textarea::placeholder,
+  html.admin-dark .placeholder-wine\/40::placeholder,
+  html.admin-dark .placeholder\:text-wine\/40::placeholder {
+    color: #94A3B8 !important;
+    opacity: 1;
+  }
+  html.admin-dark option,
+  html.admin-dark optgroup {
+    background-color: #161922;
+    color: #F1F5F9;
+  }
+  html.admin-dark input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.88) brightness(1.08);
+    cursor: pointer;
+  }
+  html.admin-dark input[type="checkbox"],
+  html.admin-dark input[type="radio"] {
+    accent-color: var(--nn-dm-gold);
+  }
+  html.admin-dark input#profilePaid99Checkbox {
+    accent-color: #10B981;
+  }
+
+  /* Focus States */
+  html.admin-dark .focus\:bg-white:focus { background-color: #171B24; }
+  html.admin-dark .focus\:border-gold:focus,
+  html.admin-dark .focus\:border-wine:focus,
+  html.admin-dark .focus\:border-wine\/50:focus,
+  html.admin-dark .focus-within\:border-gold:focus-within {
+    border-color: var(--nn-dm-gold-lt);
+  }
+
+  /* Hover States (prevent bright white flashes on hover) */
+  html.admin-dark .hover\:bg-white:hover,
+  html.admin-dark .hover\:bg-white\/60:hover,
+  html.admin-dark .hover\:bg-gray-50:hover,
+  html.admin-dark .hover\:bg-gray-100:hover,
+  html.admin-dark .hover\:bg-gray-200:hover,
+  html.admin-dark .hover\:bg-\[\#FAF8F5\]:hover {
+    background-color: var(--nn-dm-hover);
+  }
+  html.admin-dark .hover\:bg-white\/5:hover { background-color: rgba(255, 255, 255, 0.07); }
+  html.admin-dark .hover\:bg-white\/10:hover { background-color: rgba(255, 255, 255, 0.12); }
+  html.admin-dark .hover\:bg-white\/20:hover { background-color: rgba(255, 255, 255, 0.20); }
+  html.admin-dark .hover\:bg-wine\/5:hover,
+  html.admin-dark .hover\:bg-wine\/10:hover,
+  html.admin-dark .hover\:bg-wine\/20:hover {
+    background-color: rgba(212, 175, 55, 0.14);
+  }
+  html.admin-dark .hover\:bg-wine\/90:hover { background-color: var(--nn-dm-wine-btn-hover); }
+  html.admin-dark .hover\:bg-burg:hover { background-color: #8F2542; }
+  html.admin-dark .hover\:bg-gold\/10:hover,
+  html.admin-dark .hover\:bg-gold\/15:hover,
+  html.admin-dark .hover\:bg-gold\/20:hover,
+  html.admin-dark .hover\:bg-gold\/25:hover {
+    background-color: rgba(212, 175, 55, 0.24);
+  }
+  html.admin-dark .hover\:bg-red-50:hover,
+  html.admin-dark .hover\:bg-red-100:hover { background-color: rgba(185, 28, 28, 0.34); }
+  html.admin-dark .hover\:bg-red-700:hover { background-color: #B91C1C; }
+  html.admin-dark .hover\:bg-\[\#A82B50\]:hover { background-color: #9A2447; }
+  html.admin-dark .hover\:bg-\[\#20ba59\]:hover { background-color: #166534; }
+  html.admin-dark .hover\:bg-\[\#25D366\]\/20:hover { background-color: rgba(37, 211, 102, 0.26); }
+  html.admin-dark .hover\:bg-emerald-50:hover,
+  html.admin-dark .hover\:bg-emerald-100:hover { background-color: rgba(4, 120, 87, 0.36); }
+  html.admin-dark .hover\:bg-emerald-700:hover { background-color: #065F46; }
+  html.admin-dark .hover\:bg-green-100:hover { background-color: rgba(21, 128, 61, 0.36); }
+  html.admin-dark .hover\:bg-amber-100:hover { background-color: rgba(180, 83, 9, 0.36); }
+  html.admin-dark .hover\:bg-yellow-100:hover { background-color: rgba(161, 98, 7, 0.36); }
+  html.admin-dark .hover\:bg-blue-100:hover { background-color: rgba(29, 78, 216, 0.36); }
+  html.admin-dark .hover\:bg-purple-100:hover { background-color: rgba(109, 40, 217, 0.36); }
+  html.admin-dark .hover\:bg-pink-100:hover { background-color: rgba(157, 23, 77, 0.36); }
+
+  html.admin-dark .hover\:text-wine:hover,
+  html.admin-dark .hover\:text-wine\/80:hover,
+  html.admin-dark .group:hover .group-hover\:text-wine,
+  html.admin-dark .group:hover .group-hover\:text-wine\/70 { color: #FFFFFF; }
+  html.admin-dark .hover\:text-burg:hover,
+  html.admin-dark .group:hover .group-hover\:text-burg { color: var(--nn-dm-gold-lt); }
+  html.admin-dark .hover\:text-red-700:hover { color: #FECACA; }
+  html.admin-dark .hover\:border-gold:hover,
+  html.admin-dark .hover\:border-gold\/50:hover,
+  html.admin-dark .hover\:border-gold\/60:hover { border-color: var(--nn-dm-gold); }
+  html.admin-dark .hover\:border-emerald-500:hover { border-color: #34D399; }
+
+  /* WhatsApp Share Preview box */
+  html.admin-dark #sharePreviewText {
+    background-color: #11141B;
+    color: #F1F5F9;
+    border-color: var(--nn-dm-border-gold);
+  }
+
+  /* Tables & Dropdown Menus */
+  html.admin-dark table thead {
+    background-color: #14171F;
+    color: #CBD5E1;
+  }
+  html.admin-dark table tbody {
+    background-color: var(--nn-dm-surface);
+  }
+  html.admin-dark #exportDropdownMenu,
+  html.admin-dark #shareDropdownMenu,
+  html.admin-dark #matchProfileDropdown {
+    background-color: var(--nn-dm-surface-elev);
+    border-color: var(--nn-dm-border-gold);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+  }
+
+  /* Modals & Dialogs */
+  html.admin-dark #filterModal > div.relative,
+  html.admin-dark #changeStatusModal > div.relative,
+  html.admin-dark #followUpModal > div.relative,
+  html.admin-dark #deleteQueryModal > div.relative,
+  html.admin-dark #shareWhatsAppModal > div.relative,
+  html.admin-dark #shortlistSingleModal > div.relative,
+  html.admin-dark #followUpUpdateModal > div.relative {
+    background-color: var(--nn-dm-surface);
+    border: 1px solid var(--nn-dm-border-gold);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  }
+  html.admin-dark #filterModal .border-b,
+  html.admin-dark #filterModal .border-t {
+    border-color: var(--nn-dm-border);
+  }
+
+  /* Ensure Follow-Up / Shortlist / Match direction active pill buttons stay vivid */
+  html.admin-dark #btnMatchBride.bg-wine,
+  html.admin-dark #btnMatchGroom.bg-wine,
+  html.admin-dark #tabShortlistAll.bg-wine,
+  html.admin-dark #tabShortlistSingle.bg-wine,
+  html.admin-dark #tabShortlistPair.bg-wine,
+  html.admin-dark #followUpFilterBar button.bg-wine {
+    background-color: var(--nn-dm-wine-btn);
+    border-color: rgba(212, 175, 55, 0.45);
+    color: #FFFFFF;
+  }
+
+  /* Notification Toast */
+  html.admin-dark #adminNotificationToast {
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  }
+  html.admin-dark #selectionCountBadge {
+    background-color: #1B0D12;
+    color: #FDE68A;
+    border: 1px solid rgba(226, 194, 117, 0.45);
+  }
+
+  /* Rings */
+  html.admin-dark .ring-gold { --tw-ring-color: #D4AF37; }
+  html.admin-dark .ring-gold\/40 { --tw-ring-color: rgba(212, 175, 55, 0.42); }
+  html.admin-dark .ring-wine { --tw-ring-color: rgba(226, 194, 117, 0.65); }
+  html.admin-dark .ring-wine\/20 { --tw-ring-color: rgba(226, 194, 117, 0.25); }
+  html.admin-dark .ring-offset-1 { --tw-ring-offset-color: #181B22; }
 </style>
 </head>
 <body class="antialiased h-screen flex overflow-hidden bg-ivory">
@@ -408,23 +1059,42 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
 <!-- MAIN CONTENT -->
 <main class="flex-1 flex flex-col h-screen overflow-hidden relative">
   <!-- HEADER -->
-  <header class="bg-white px-4 md:px-8 py-3.5 md:py-4 flex items-center justify-between border-b border-gold/10 flex-shrink-0">
-    <div class="flex items-center gap-3 md:gap-4">
-      <button id="mobileMenuBtn" class="md:hidden text-wine p-2 -ml-2 rounded-lg hover:bg-wine/5 transition" aria-label="Open Mobile Menu"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
-      <button id="desktopSidebarToggleBtn" class="hidden md:inline-flex items-center justify-center text-wine p-2 -ml-2 rounded-lg hover:bg-wine/5 transition" title="Toggle Sidebar Navigation" aria-label="Toggle Sidebar">
+  <header class="bg-white px-4 md:px-8 py-3.5 md:py-4 flex items-center justify-between gap-2 md:gap-4 border-b border-gold/10 flex-shrink-0">
+    <div class="flex items-center gap-2.5 md:gap-4 min-w-0 flex-1">
+      <button id="mobileMenuBtn" class="md:hidden text-wine min-w-[44px] min-h-[44px] flex items-center justify-center -ml-2 rounded-lg hover:bg-wine/5 transition shrink-0" aria-label="Open Mobile Menu"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+      <button id="desktopSidebarToggleBtn" class="hidden md:inline-flex items-center justify-center text-wine min-w-[44px] min-h-[44px] -ml-2 rounded-lg hover:bg-wine/5 transition shrink-0" title="Toggle Sidebar Navigation" aria-label="Toggle Sidebar">
         <svg id="desktopToggleIcon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"/>
         </svg>
       </button>
-      <div>
-        <h2 class="text-lg md:text-[24px] font-serif font-semibold text-wine" id="headerWelcome">Welcome Back, Seema</h2>
-        <p class="text-[12px] md:text-[13px] text-wine/50 mt-0.5">Here's an overview of your Noor-E-Nikah Rishta Services</p>
+      <div class="min-w-0">
+        <h2 class="text-base sm:text-lg md:text-[24px] font-serif font-semibold text-wine truncate" id="headerWelcome">Welcome Back, Seema</h2>
+        <p class="text-[11px] md:text-[13px] text-wine/50 mt-0.5 truncate">Here's an overview of your Noor-E-Nikah Rishta Services</p>
       </div>
     </div>
-    <div class="hidden md:flex flex-col items-end text-right">
-      <p class="font-arab text-gold-lt text-[1.4rem] mb-0.5" dir="rtl" lang="ar">وَخَلَقْنَاكُمْ أَزْوَاجًا</p>
-      <p class="font-serif italic text-wine/80 text-sm">"And We created you in pairs."</p>
-      <p class="text-[9px] uppercase tracking-[0.2em] text-gold mt-1">Quran 78:8</p>
+    <div class="flex items-center gap-3 md:gap-5 shrink-0">
+      <button
+        type="button"
+        id="themeToggleBtn"
+        aria-label="Switch to Night Mode"
+        aria-pressed="false"
+        title="Switch to Night Mode"
+        class="min-h-[44px] min-w-[44px] px-3 sm:px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition shadow-sm shrink-0 whitespace-nowrap"
+      >
+        <svg id="themeToggleIconMoon" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+        </svg>
+        <svg id="themeToggleIconSun" class="w-4 h-4 shrink-0 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+        </svg>
+        <span id="themeToggleLabel" class="hidden sm:inline">Night Mode</span>
+        <span id="themeToggleLabelShort" class="sm:hidden">Night</span>
+      </button>
+      <div class="hidden lg:flex flex-col items-end text-right">
+        <p class="font-arab text-gold-lt text-[1.4rem] mb-0.5" dir="rtl" lang="ar">وَخَلَقْنَاكُمْ أَزْوَاجًا</p>
+        <p class="font-serif italic text-wine/80 text-sm">"And We created you in pairs."</p>
+        <p class="text-[9px] uppercase tracking-[0.2em] text-gold mt-1">Quran 78:8</p>
+      </div>
     </div>
   </header>
 
@@ -1995,7 +2665,7 @@ tailwind.config = { theme: { extend: { colors: { wine: '#5B1226', burg: '#8A2340
 <!-- Supabase SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/supabase-config.js"></script>
-<script src="/admin/admin.js?v=20261125-exportfix2"></script>
+<script src="/admin/admin.js?v=20261228-darkmode1"></script>
 <script src="/admin/ai-matching.js?v=20261125-exportfix2"></script>
 </body>
 </html>
